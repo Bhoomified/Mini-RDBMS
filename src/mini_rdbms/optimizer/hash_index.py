@@ -28,6 +28,10 @@ class HashIndex:
         if not ids:
             self._entries.pop(value, None)
 
+    def delete(self, value: Value, record_id: RecordId) -> None:
+        """Remove one record ID; same interface as BPlusTree.delete."""
+        self.remove(value, record_id)
+
     def update(self, old_value: Value, new_value: Value, record_id: RecordId) -> None:
         self.remove(old_value, record_id)
         self.insert(new_value, record_id)

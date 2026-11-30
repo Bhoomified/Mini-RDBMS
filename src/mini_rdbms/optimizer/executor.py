@@ -66,4 +66,10 @@ class Executor:
             ">": lambda a, b: a > b,
             ">=": lambda a, b: a >= b,
         }
-        return all(operations[item.operator](row[item.column], item.value) for item in conditions)
+        def check(item):
+            left = row[item.column]
+            if (left is None or item.value is None) and item.operator not in {"=", "!=", "<>"}:
+                return False  # NULL cannot be ordered: a range test on NULL is never true
+            return operations[item.operator](left, item.value)
+
+        return all(check(item) for item in conditions)

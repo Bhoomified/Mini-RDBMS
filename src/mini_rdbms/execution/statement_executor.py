@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from mini_rdbms.common.errors import DeadlockError, MiniRdbmsError, SemanticError
+from mini_rdbms.common.errors import DeadlockError, MiniRdbmsError, SemanticError, StorageError
 from mini_rdbms.common.result import Result
 from mini_rdbms.common.types import ColumnSchema, IndexSchema, TableSchema
 from mini_rdbms.parser.ast_nodes import (
@@ -72,6 +72,13 @@ class StatementExecutor:
         except (KeyError, ValueError) as error:
             self.last_trace.append({"engine": "E4", "stage": "error", "detail": str(error)})
             return Result.fail(SemanticError(str(error)))
+        except Exception as error:  # unexpected bug: never leave a half-done transaction
+            self.last_trace.append({"engine": "E4", "stage": "error", "detail": repr(error)})
+            if self.transaction is not None:
+                self.database.transactions.rollback(self.transaction)
+                self.database.indexes.rebuild_all(self.database.storage)
+                self.transaction = None
+            return Result.fail(StorageError(f"internal error, statement rolled back: {error!r}"))
 
     def _execute(self, statement, source_sql: str = ""):
         if isinstance(statement, ExplainStatement):
@@ -204,7 +211,8 @@ class StatementExecutor:
                 pending.add(key)
         record_ids = []
         for values in statement.values:
-            row = dict(zip(columns, values))
+            row = {column.name: None for column in schema.columns}  # unlisted columns are NULL
+            row.update(zip(columns, values))
             record_id = self.database.storage.insert(statement.table, row)
             record_ids.append(record_id)
             if self.transaction:
@@ -212,6 +220,7 @@ class StatementExecutor:
                 self.database.transactions.undo_log(self.transaction).append(
                     lambda rid=record_id: self.database.storage.delete(statement.table, rid)
                 )
+            self.database.indexes.insert_row(statement.table, record_id, row)
         return {"affected": len(record_ids), "record_ids": record_ids}
 
     def _select(self, statement: SelectStatement):
@@ -237,8 +246,6 @@ class StatementExecutor:
                 old = dict(row)
                 row.update(dict(statement.assignments))
                 self.database.storage.update(statement.table, record_id, row)
-                self.database.indexes.update_row(statement.table, record_id, old, row)
-                affected += 1
                 if self.transaction:
                     self.transaction.record_write(statement.table, record_id)
                     self.database.transactions.undo_log(self.transaction).append(
@@ -246,6 +253,8 @@ class StatementExecutor:
                             statement.table, rid, previous
                         )
                     )
+                self.database.indexes.update_row(statement.table, record_id, old, row)
+                affected += 1
         return {"affected": affected}
 
     def _delete(self, statement):
@@ -259,8 +268,6 @@ class StatementExecutor:
             if self._matches(row, statement.conditions):
                 self._lock_write(statement.table, record_id)
                 self.database.storage.delete(statement.table, record_id)
-                self.database.indexes.delete_row(statement.table, record_id, row)
-                affected += 1
                 if self.transaction:
                     self.transaction.record_write(statement.table, record_id)
                     self.database.transactions.undo_log(self.transaction).append(
@@ -268,6 +275,8 @@ class StatementExecutor:
                             statement.table, rid, previous
                         )
                     )
+                self.database.indexes.delete_row(statement.table, record_id, row)
+                affected += 1
         return {"affected": affected}
 
     @staticmethod
@@ -281,7 +290,13 @@ class StatementExecutor:
             ">": lambda left, right: left > right,
             ">=": lambda left, right: left >= right,
         }
-        return all(operators[item.operator](row[item.column], item.value) for item in conditions)
+        def check(item):
+            left = row[item.column]
+            if (left is None or item.value is None) and item.operator not in {"=", "!=", "<>"}:
+                return False  # NULL cannot be ordered: a range test on NULL is never true
+            return operators[item.operator](left, item.value)
+
+        return all(check(item) for item in conditions)
 
     def _lock_read(self, table: str) -> None:
         if self.transaction:

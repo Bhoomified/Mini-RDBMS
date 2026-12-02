@@ -1,0 +1,5 @@
+Metadata-Version: 2.4
+Name: mini-rdbms-rebuild
+Version: 0.2.0
+Summary: Educational mini relational database management system
+Requires-Python: >=3.10

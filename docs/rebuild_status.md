@@ -47,7 +47,22 @@ Completed:
 - Added rollback of failed explicit transactions and index rebuilding from
   restored table rows.
 
+## Phase 2 (query language)
+
+- Fixed Phase 1 bugs: hash-index delete, INSERT index maintenance, NULL in
+  range predicates and B+Tree keys, INSERT with a column list, EXPLAIN tokens
+  after comments; unexpected errors now roll back the open transaction.
+- Lexer keywords for OR/IS/IN/BETWEEN/LIKE, SELECT clauses, joins and DROP.
+- Expression AST nodes with backward-compatible statement fields.
+- Expression evaluator with three-valued logic and scalar functions.
+- Query engine with hash join, nested-loop join, grouping, aggregates,
+  HAVING, multi-key ORDER BY, DISTINCT and LIMIT/OFFSET.
+- Parser and semantic checker for the extended grammar.
+- EXPLAIN pipeline, DROP TABLE/INDEX [IF EXISTS], narrated transaction demo,
+  Phase 2 SQL demo, GUI examples, Phase 2 benchmark.
+
 ## Remaining work
 
-- Cost-based planning and multi-table query features.
+- Cost-based join ordering and index use for joined tables.
+- Subqueries, UNION, views, RIGHT/FULL joins.
 - Broader crash injection during filesystem writes and process termination.

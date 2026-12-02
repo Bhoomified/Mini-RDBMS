@@ -26,6 +26,10 @@ class IndexManager:
         self._metadata[name] = (table, column)
         return index
 
+    def drop(self, name: str) -> None:
+        self._indexes.pop(name, None)
+        self._metadata.pop(name, None)
+
     def get(self, name: str) -> HashIndex | BPlusTree | None:
         return self._indexes.get(name)
 

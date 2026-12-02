@@ -6,8 +6,11 @@ The current data flow is:
 2. `Lexer` produces position-aware tokens.
 3. `Parser` builds dataclass AST nodes.
 4. `SemanticAnalyzer` checks the AST against `Catalog` metadata.
-5. `Planner` selects a full scan or applicable index path.
-6. `Executor` retrieves candidate rows and evaluates all predicates.
+5. `Planner` selects a full scan or applicable index path for the FROM table.
+6. `QueryEngine` (Phase 2) runs the SELECT pipeline: scan, join (hash or
+   nested loop), filter, group, having, project, sort, distinct, limit.
+   `Evaluator` computes every expression with three-valued NULL logic.
+   UPDATE and DELETE use the same evaluator for WHERE and SET.
 7. `StorageEngine` applies schema and integrity checks.
 8. `TransactionManager` coordinates undo callbacks and table locks.
 

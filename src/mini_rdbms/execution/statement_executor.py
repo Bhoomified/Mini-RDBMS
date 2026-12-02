@@ -9,18 +9,23 @@ from mini_rdbms.parser.ast_nodes import (
     CreateIndexStatement,
     CreateTableStatement,
     DeleteStatement,
+    DropStatement,
     ExplainStatement,
     InsertStatement,
     SelectStatement,
     TransactionStatement,
     UpdateStatement,
 )
+from mini_rdbms.parser.ast_nodes import set_items_of, where_of
 from mini_rdbms.parser.ast_printer import format_ast
 from mini_rdbms.parser.lexer import Lexer
 from mini_rdbms.parser.parser import Parser
+from mini_rdbms.parser.scope import Scope
 from mini_rdbms.parser.semantic import SemanticAnalyzer
 from mini_rdbms.optimizer.executor import Executor
 from mini_rdbms.optimizer.planner import Planner
+from mini_rdbms.query.engine import QueryEngine
+from mini_rdbms.query.evaluator import Evaluator, is_true
 
 
 class StatementExecutor:
@@ -83,14 +88,16 @@ class StatementExecutor:
     def _execute(self, statement, source_sql: str = ""):
         if isinstance(statement, ExplainStatement):
             details = {
-                "tokens": [
-                    str(token)
-                    for token in Lexer(source_sql.strip()[7:].strip()).tokenize()
-                ],
+                "tokens": self._tokens_after_explain(source_sql),
                 "ast": format_ast(statement.statement),
                 "semantic": "valid",
             }
             if isinstance(statement.statement, SelectStatement):
+                details["pipeline"] = QueryEngine(
+                    self.database.catalog,
+                    self.database.storage,
+                    self.database.indexes,
+                ).describe(statement.statement)
                 plan = Planner(
                     self.database.catalog,
                     self.database.storage,
@@ -135,6 +142,8 @@ class StatementExecutor:
             for record_id, row in self.database.storage.scan(statement.table):
                 self.database.indexes.insert(statement.name, row[statement.column], record_id)
             return {"affected": 0}
+        if isinstance(statement, DropStatement):
+            return self._drop(statement)
         if isinstance(statement, TransactionStatement):
             return self._transaction(statement.action)
         if isinstance(statement, InsertStatement):
@@ -146,6 +155,20 @@ class StatementExecutor:
         if isinstance(statement, DeleteStatement):
             return self._delete(statement)
         raise SemanticError("unsupported statement")
+
+    @staticmethod
+    def _tokens_after_explain(source_sql: str) -> list[str]:
+        """Tokens of the statement inside EXPLAIN (comments before it are skipped)."""
+        tokens = Lexer(source_sql).tokenize()
+        start = next(
+            (
+                index + 1
+                for index, token in enumerate(tokens)
+                if token.token_type.value == "KEYWORD" and token.value == "EXPLAIN"
+            ),
+            0,
+        )
+        return [str(token) for token in tokens[start:]]
 
     def _ensure_automatic_indexes(self, statement) -> None:
         """Create a hash index for an unindexed equality predicate."""
@@ -176,6 +199,26 @@ class StatementExecutor:
             for record_id, row in self.database.storage.scan(table):
                 self.database.indexes.insert(name, row[condition.column], record_id)
             indexes = (*indexes, index)
+
+    def _drop(self, statement: DropStatement):
+        if self.transaction is not None:
+            # the undo log can restore rows, not whole tables, so DROP cannot be rolled back
+            raise SemanticError("DROP is not allowed inside a transaction; COMMIT or ROLLBACK first")
+        exists = (
+            self.database.catalog.get_table(statement.name)
+            if statement.kind == "TABLE"
+            else self.database.catalog.get_index(statement.name)
+        )
+        if exists is None:  # only reachable with IF EXISTS (the checker rejects the rest)
+            return {"dropped": None}
+        if statement.kind == "TABLE":
+            for index in self.database.catalog.drop_table(statement.name):
+                self.database.indexes.drop(index.name)
+            self.database.storage.drop_table(statement.name)
+        else:
+            self.database.catalog.drop_index(statement.name)
+            self.database.indexes.drop(statement.name)
+        return {"dropped": f"{statement.kind} {statement.name}"}
 
     def _transaction(self, action: str):
         if action == "BEGIN":
@@ -224,27 +267,45 @@ class StatementExecutor:
         return {"affected": len(record_ids), "record_ids": record_ids}
 
     def _select(self, statement: SelectStatement):
-        self._lock_read(statement.table)
-        plan = Planner(
+        # lock every table the query reads, always in alphabetical order:
+        # a fixed order means two queries can never wait for each other in a circle
+        for table in sorted({statement.table, *(join.table.name for join in statement.joins)}):
+            self._lock_read(table)
+        result = QueryEngine(
             self.database.catalog,
             self.database.storage,
             self.database.indexes,
-        ).plan(statement)
-        result = Executor(self.database.storage, self.database.indexes).select(statement, plan)
+        ).run(statement)
+        for step in result.steps:
+            self.last_trace.append({"engine": "E2", "stage": step.operator.lower(), "detail": str(step)})
         return result.rows
+
+    def _row_filter(self, statement):
+        """Return (evaluator, where) to test UPDATE/DELETE rows of one table."""
+        scope = Scope()
+        scope.add(statement.table, self.database.catalog.get_table(statement.table))
+        return Evaluator(scope), where_of(statement)
+
+    @staticmethod
+    def _env(table: str, row: dict) -> dict:
+        return {f"{table}.{column}": value for column, value in row.items()}
 
     def _update(self, statement):
         affected = 0
+        evaluator, where = self._row_filter(statement)
+        assignments = set_items_of(statement)
         candidates = self._candidate_ids(statement)
         records = (
             (record_id, row) for record_id, row in self.database.storage.scan(statement.table)
             if candidates is None or record_id in candidates
         )
         for record_id, row in list(records):
-            if self._matches(row, statement.conditions):
+            env = self._env(statement.table, row)
+            if where is None or is_true(evaluator.evaluate(where, env)):
                 self._lock_write(statement.table, record_id)
                 old = dict(row)
-                row.update(dict(statement.assignments))
+                # every SET expression sees the OLD row: SET a = b, b = a swaps them
+                row.update({name: evaluator.evaluate(expression, env) for name, expression in assignments})
                 self.database.storage.update(statement.table, record_id, row)
                 if self.transaction:
                     self.transaction.record_write(statement.table, record_id)
@@ -259,13 +320,14 @@ class StatementExecutor:
 
     def _delete(self, statement):
         affected = 0
+        evaluator, where = self._row_filter(statement)
         candidates = self._candidate_ids(statement)
         records = (
             (record_id, row) for record_id, row in self.database.storage.scan(statement.table)
             if candidates is None or record_id in candidates
         )
         for record_id, row in list(records):
-            if self._matches(row, statement.conditions):
+            if where is None or is_true(evaluator.evaluate(where, self._env(statement.table, row))):
                 self._lock_write(statement.table, record_id)
                 self.database.storage.delete(statement.table, record_id)
                 if self.transaction:
@@ -278,25 +340,6 @@ class StatementExecutor:
                 self.database.indexes.delete_row(statement.table, record_id, row)
                 affected += 1
         return {"affected": affected}
-
-    @staticmethod
-    def _matches(row, conditions):
-        operators = {
-            "=": lambda left, right: left == right,
-            "!=": lambda left, right: left != right,
-            "<>": lambda left, right: left != right,
-            "<": lambda left, right: left < right,
-            "<=": lambda left, right: left <= right,
-            ">": lambda left, right: left > right,
-            ">=": lambda left, right: left >= right,
-        }
-        def check(item):
-            left = row[item.column]
-            if (left is None or item.value is None) and item.operator not in {"=", "!=", "<>"}:
-                return False  # NULL cannot be ordered: a range test on NULL is never true
-            return operators[item.operator](left, item.value)
-
-        return all(check(item) for item in conditions)
 
     def _lock_read(self, table: str) -> None:
         if self.transaction:

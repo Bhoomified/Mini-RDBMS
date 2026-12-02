@@ -45,6 +45,18 @@ reopen             18.577 ms
 The project metadata targets Python 3.10 or newer; the timings above document
 the available runtime rather than a performance guarantee.
 
+Phase 2 adds `benchmarks/benchmark_phase2.py`:
+
+```bash
+PYTHONPATH=src python3 benchmarks/benchmark_phase2.py
+```
+
+It runs the same join once as a hash join and once written so that the
+engine must use a nested loop, for 250, 500 and 1,000 rows per table, and
+times GROUP BY, ORDER BY with LIMIT and an OR/IN filter on 10,000 rows. The
+nested loop grows with n x m and the hash join with n + m; record your own
+numbers on the machine used for the review.
+
 Known limitations include limited SQL grammar and a logical heap facade that is
 simpler than a production buffer manager. The test suite includes committed,
 uncommitted, and subprocess WAL-image recovery cases; it does not forcibly

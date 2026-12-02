@@ -18,6 +18,13 @@ The planner prefers a hash index for equality predicates and an ordered index
 for equality or range predicates. A full scan remains the fallback. The
 executor always evaluates every `WHERE` condition after candidate retrieval.
 
+## Phase 2 query engine
+
+`query/evaluator.py` evaluates expression trees with three-valued logic.
+`query/operators.py` holds the joins, grouping, aggregates, sorting and
+DISTINCT. `query/engine.py` runs them in logical order and records each step
+for EXPLAIN and the execution trace. See `docs/phase2_query_engine.md`.
+
 ## Transactions and concurrency
 
 Transactions maintain state, acquired locks, and reverse-order undo callbacks.

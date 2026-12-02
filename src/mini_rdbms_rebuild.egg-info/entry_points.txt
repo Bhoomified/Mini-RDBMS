@@ -1,0 +1,3 @@
+[console_scripts]
+minirdb = mini_rdbms.main:main
+minirdb-web = mini_rdbms.web:serve

@@ -27,6 +27,22 @@ COMPANY_SETUP = (
     "(107, 'Zoya', NULL, 60000, 3.9, TRUE)",
 )
 
+COMPANY_SCHEMAS = {
+    "departments": (
+        ("dept_id", "INT", False, True),
+        ("dept_name", "TEXT", False, False),
+        ("budget", "INT", True, False),
+    ),
+    "staff": (
+        ("emp_id", "INT", False, True),
+        ("name", "TEXT", False, False),
+        ("dept_id", "INT", True, False),
+        ("salary", "INT", True, False),
+        ("rating", "FLOAT", True, False),
+        ("active", "BOOL", True, False),
+    ),
+}
+
 
 @dataclass
 class Tab:
@@ -144,7 +160,25 @@ class WebState:
                             return dict(ok=True, value={"rows": rows})
                         sql = "INSERT INTO students VALUES (1, 'Alice', 20), (2, 'Bob', 17)"
                         return tab.response(sql, s.execute(sql))
-                    if any(db.catalog.get_table(n) for n in ("departments", "staff")):
+                    tables = {
+                        name: db.catalog.get_table(name)
+                        for name in COMPANY_SCHEMAS
+                    }
+                    present = [name for name, schema in tables.items() if schema]
+                    if present:
+                        compatible = len(present) == len(COMPANY_SCHEMAS) and all(
+                            tuple(
+                                (column.name, column.data_type.value, column.nullable, column.primary_key)
+                                for column in tables[name].columns
+                            )
+                            == expected
+                            for name, expected in COMPANY_SCHEMAS.items()
+                        )
+                        if not compatible:
+                            raise ValueError(
+                                "company sample conflicts with existing table(s): "
+                                + ", ".join(present)
+                            )
                         return dict(ok=True, value={"created": "already present"})
                     for statement in COMPANY_SETUP:
                         s.execute(statement).unwrap()

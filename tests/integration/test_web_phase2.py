@@ -10,6 +10,31 @@ from mini_rdbms.web import WebState, make_handler
 
 
 class WebPhase2Test(unittest.TestCase):
+    def test_company_demo_rejects_partial_or_incompatible_tables(self) -> None:
+        for existing in (
+            {"departments": "CREATE TABLE departments (dept_id INT PRIMARY KEY)"},
+            {"staff": "CREATE TABLE staff (emp_id INT PRIMARY KEY)"},
+            {
+                "departments": "CREATE TABLE departments (dept_id INT)",
+                "staff": "CREATE TABLE staff (emp_id INT PRIMARY KEY)",
+            },
+        ):
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as directory:
+                state = WebState(os.path.join(directory, "web.db"))
+                try:
+                    for statement in existing.values():
+                        state.session.execute(statement).unwrap()
+                    with self.assertRaisesRegex(ValueError, "company sample conflicts"):
+                        state.request("demo2", {})
+                    present = {
+                        name
+                        for name in ("departments", "staff")
+                        if state.session.database.catalog.get_table(name)
+                    }
+                    self.assertEqual(present, set(existing))
+                finally:
+                    state.cleanup(shutdown=True)
+
     def test_company_demo_and_group_by_over_http(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             state = WebState(os.path.join(directory, "web.db"))

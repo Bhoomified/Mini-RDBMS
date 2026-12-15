@@ -40,3 +40,6 @@ class HashIndex:
         self._entries.clear()
         for record_id, value in records:
             self.insert(value, record_id)
+
+    def inspect(self):
+        return [dict(key=k, records=sorted(ids)) for k, ids in self._entries.items()]

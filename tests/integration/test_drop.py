@@ -14,7 +14,7 @@ class DropTest(unittest.TestCase):
             session.execute("CREATE TABLE keep (id INT PRIMARY KEY)")
             session.execute("CREATE TABLE temp (id INT PRIMARY KEY)")
             session.execute("INSERT INTO temp VALUES (1)")
-            session.execute("SELECT * FROM temp WHERE id = 1")  # creates an automatic index
+            session.execute("CREATE INDEX temp_id ON temp (id) USING HASH").unwrap()
             self.assertEqual(session.execute("DROP TABLE temp").unwrap(), {"dropped": "TABLE temp"})
             self.assertFalse(session.execute("SELECT * FROM temp").is_ok)
             self.assertEqual(session.database.catalog.list_indexes(), ())

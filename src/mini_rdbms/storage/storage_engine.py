@@ -20,6 +20,7 @@ class StorageEngine:
     """Apply schema constraints before modifying table rows."""
 
     def __init__(self) -> None:
+        self._primary = {}
         self._tables: dict[str, tuple[TableSchema, HeapFile]] = {}
         self.loaded_indexes: list[IndexSchema] = []
 
@@ -37,9 +38,7 @@ class StorageEngine:
                 self._write_string(payload, column.name)
                 type_id = list(DataType).index(column.data_type)
                 payload.write(
-                    struct.pack(
-                        ">BBBB", type_id, int(column.nullable), int(column.primary_key), 0
-                    )
+                    struct.pack(">BBBB", type_id, int(column.nullable), int(column.primary_key), 0)
                 )
             images = heap.page_images()
             payload.write(struct.pack(">I", len(images)))
@@ -107,7 +106,9 @@ class StorageEngine:
                     column_name = self._read_string(file)
                     type_id, nullable, primary_key, _reserved = struct.unpack(">BBBB", file.read(4))
                     data_type = list(DataType)[type_id]
-                    raw_columns.append(ColumnSchema(column_name, data_type, bool(nullable), bool(primary_key)))
+                    raw_columns.append(
+                        ColumnSchema(column_name, data_type, bool(nullable), bool(primary_key))
+                    )
                 schema = TableSchema(name, tuple(raw_columns))
                 heap = HeapFile(RecordCodec(schema))
                 row_count = struct.unpack(">I", file.read(4))[0]
@@ -124,6 +125,8 @@ class StorageEngine:
                         row = {column.name: self._read_value(file) for column in schema.columns}
                         heap.insert_with_id(record_id, row)
                 self._tables[name] = (schema, heap)
+                if schema.primary_key:
+                    self._primary[name] = {row[schema.primary_key.name]: rid for rid, row in heap.scan()}
             self.loaded_indexes = []
             index_count_data = file.read(4)
             if index_count_data:
@@ -182,11 +185,20 @@ class StorageEngine:
         raise ConstraintError("invalid persisted value")
 
     def create_table(self, schema: TableSchema) -> None:
+        self._primary[schema.name] = {}
         self._tables[schema.name] = (schema, HeapFile(RecordCodec(schema)))
+
+    def add_column(self, schema):
+        replacement = HeapFile(RecordCodec(schema))
+        for rid, row in self.scan(schema.name):
+            row[schema.columns[-1].name] = None
+            replacement.insert_with_id(rid, row)
+        self._tables[schema.name] = schema, replacement
 
     def drop_table(self, table_name: str) -> None:
         """Forget a table's heap pages; the next persist writes the .db without it."""
         del self._tables[table_name]
+        self._primary.pop(table_name, None)
 
     def schemas(self) -> tuple[TableSchema, ...]:
         return tuple(schema for schema, _heap in self._tables.values())
@@ -197,9 +209,18 @@ class StorageEngine:
         primary_key = schema.primary_key
         if primary_key is not None:
             value = row[primary_key.name]
-            if any(existing[primary_key.name] == value for _, existing in heap.scan()):
+            if value in self._primary[table_name]:
                 raise ConstraintError(f"duplicate primary key value {value!r}")
-        return heap.insert(row)
+        rid = heap.insert(row)
+        if primary_key:
+            self._primary[table_name][value] = rid
+        return rid
+
+    def fetch_count(self):
+        return sum(heap.fetch_count for _, heap in self._tables.values())
+
+    def row_count(self, name):
+        return len(self._tables[name][1]._locations)
 
     def scan(self, table_name: str):
         return self._tables[table_name][1].scan()
@@ -208,7 +229,10 @@ class StorageEngine:
         return self._tables[table_name][1].fetch(record_id)
 
     def insert_with_id(self, table_name: str, record_id: RecordId, row: Row) -> None:
-        self._tables[table_name][1].insert_with_id(record_id, row)
+        schema, heap = self._tables[table_name]
+        heap.insert_with_id(record_id, row)
+        if schema.primary_key:
+            self._primary[table_name][row[schema.primary_key.name]] = record_id
 
     def update(self, table_name: str, record_id: RecordId, row: Row) -> None:
         schema, heap = self._tables[table_name]
@@ -216,12 +240,22 @@ class StorageEngine:
         primary_key = schema.primary_key
         if primary_key is not None:
             value = row[primary_key.name]
-            if any(
-                rid != record_id and existing[primary_key.name] == value
-                for rid, existing in heap.scan()
-            ):
+            old = heap.fetch(record_id)[primary_key.name]
+            if self._primary[table_name].get(value, record_id) != record_id:
                 raise ConstraintError(f"duplicate primary key value {value!r}")
         heap.update(record_id, row)
+        if primary_key:
+            del self._primary[table_name][old]
+            self._primary[table_name][value] = record_id
 
     def delete(self, table_name: str, record_id: RecordId) -> None:
-        self._tables[table_name][1].delete(record_id)
+        schema, heap = self._tables[table_name]
+        if schema.primary_key:
+            del self._primary[table_name][heap.fetch(record_id)[schema.primary_key.name]]
+        heap.delete(record_id)
+
+    def inspect(self):
+        return {
+            name: dict(records=self.row_count(name), heap_pages=heap.page_count, pages=heap.inspect())
+            for name, (_, heap) in self._tables.items()
+        }

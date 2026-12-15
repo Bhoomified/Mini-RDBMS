@@ -25,3 +25,9 @@ demo_data/
 # Editor settings
 .vscode/
 .idea/
+*.egg-info/
+build/
+dist/
+*.db
+*.db.wal
+*.db.lock

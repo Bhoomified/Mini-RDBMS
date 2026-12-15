@@ -23,6 +23,7 @@ from .ast_nodes import (
     BinaryOp,
     ColumnDefinition,
     ColumnRef,
+    CatalogStatement,
     CreateIndexStatement,
     CreateTableStatement,
     DeleteStatement,
@@ -69,6 +70,23 @@ class Parser:
     def parse_statement(self) -> Statement | ExplainStatement:
         """Dispatch to the parser for the current statement keyword."""
         keyword = self._keyword_value()
+        if self._match_keyword("END"):
+            self._match_keyword("TRANSACTION")
+            return TransactionStatement("COMMIT")
+        if self._match_keyword("SHOW"):
+            if self._match_keyword("TABLES"):
+                return CatalogStatement("TABLES")
+            self._expect_keyword("INDEXES")
+            table = self._expect_identifier() if self._match_keyword("FROM") or self._match_keyword("ON") else None
+            return CatalogStatement("INDEXES", table)
+        if self._match_keyword("DESCRIBE"):
+            return CatalogStatement("DESCRIBE", self._expect_identifier())
+        if self._match_keyword("ALTER"):
+            self._expect_keyword("TABLE")
+            name = self._expect_identifier()
+            self._expect_keyword("ADD")
+            self._expect_keyword("COLUMN")
+            return CatalogStatement("ADD", name, self._parse_column_definition())
         parsers = {
             "CREATE": self.parse_create,
             "INSERT": self.parse_insert,
@@ -294,7 +312,10 @@ class Parser:
 
     def parse_explain(self) -> ExplainStatement:
         self._expect_keyword("EXPLAIN")
-        return ExplainStatement(self.parse_statement())
+        analyze = self._match_keyword("ANALYZE")
+        if analyze and self._keyword_value() != "SELECT":
+            self._raise("EXPLAIN ANALYZE requires SELECT")
+        return ExplainStatement(self.parse_statement(), analyze)
 
     # ------------------------------------------------------------------ expressions
     def parse_expression(self):
@@ -413,13 +434,17 @@ class Parser:
 
     # ------------------------------------------------------------------ Phase 1 pieces
     def _parse_create_table_body(self) -> CreateTableStatement:
+        optional = self._match_keyword("IF")
+        if optional:
+            self._expect_keyword("NOT")
+            self._expect_keyword("EXISTS")
         table = self._expect_identifier()
         self._expect(TokenType.LPAREN)
         columns = [self._parse_column_definition()]
         while self._match(TokenType.COMMA):
             columns.append(self._parse_column_definition())
         self._expect(TokenType.RPAREN)
-        return CreateTableStatement(table, tuple(columns))
+        return CreateTableStatement(table, tuple(columns), optional)
 
     def _parse_create_index_body(self) -> CreateIndexStatement:
         name = self._expect_identifier()
@@ -512,6 +537,11 @@ class Parser:
 
     def _keyword_value(self) -> str | None:
         token = self._current()
+        # Keep Phase 3 words legal as identifiers in older schemas.
+        if token.token_type == TokenType.IDENTIFIER and token.value.upper() in {
+            "END", "SHOW", "TABLES", "INDEXES", "DESCRIBE", "ALTER", "ADD", "COLUMN", "ANALYZE"
+        }:
+            return token.value.upper()
         return token.value if token.token_type is TokenType.KEYWORD else None
 
     def _expect_identifier(self) -> str:

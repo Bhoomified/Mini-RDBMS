@@ -1,9 +1,7 @@
-"""Grammar implemented by parser.py (Phase 2: expressions and full SELECT)."""
-
 GRAMMAR = r"""
 statement       = create-table | create-index | insert | select | update
-                | delete | drop | begin | commit | rollback | explain ;
-create-table    = "CREATE", "TABLE", identifier, "(", column-definition,
+                | delete | drop | begin | commit | rollback | explain | metadata | alter ;
+create-table    = "CREATE", "TABLE", [ "IF", "NOT", "EXISTS" ], identifier, "(", column-definition,
                   { ",", column-definition }, ")" ;
 column-definition = identifier, type-name, [ "NOT", "NULL" ],
                     [ "PRIMARY", "KEY" ] ;
@@ -68,4 +66,11 @@ identifier      = ? lexical identifier ? ;
 
 (* function names: aggregates COUNT SUM AVG MIN MAX (only in SELECT,
    HAVING and ORDER BY); scalars UPPER LOWER LENGTH ABS ROUND COALESCE *)
+script = statement, { ";", statement }, [ ";" ] ;
+begin = "BEGIN", [ "TRANSACTION" ] ;
+commit = "COMMIT" | "END", [ "TRANSACTION" ] ;
+rollback = "ROLLBACK" ;
+explain = "EXPLAIN", ( statement | "ANALYZE", select ) ;
+metadata = "SHOW", ("TABLES" | "INDEXES", [ ("FROM" | "ON"), identifier ]) | "DESCRIBE", identifier ;
+alter = "ALTER", "TABLE", identifier, "ADD", "COLUMN", column-definition ;
 """

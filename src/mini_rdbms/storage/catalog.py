@@ -29,6 +29,9 @@ class Catalog:
             raise ValueError(f"table {schema.name!r} already exists")
         self._tables[schema.name] = schema
 
+    def replace_schema(self, schema):
+        self._tables[schema.name] = schema
+
     def create_index(self, index: IndexSchema) -> None:
         if index.name in self._indexes:
             raise ValueError(f"index {index.name!r} already exists")

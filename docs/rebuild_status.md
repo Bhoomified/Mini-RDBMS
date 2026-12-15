@@ -1,3 +1,5 @@
+> Historical project notes. For the current behavior see [Phase 3](phase3_implementation.md).
+
 # Rebuild status
 
 ## Implemented foundation

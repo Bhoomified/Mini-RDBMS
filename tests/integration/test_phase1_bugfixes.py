@@ -12,7 +12,7 @@ class Phase1BugfixTest(unittest.TestCase):
         session = Session(Database())
         session.execute("CREATE TABLE t (id INT PRIMARY KEY, age INT)")
         session.execute("INSERT INTO t VALUES (1, 20), (2, 30)")
-        session.execute("SELECT * FROM t WHERE id = 1")  # creates an automatic HASH index
+        session.execute("CREATE INDEX t_id ON t (id) USING HASH").unwrap()
         result = session.execute("DELETE FROM t WHERE id = 1")
         self.assertTrue(result.is_ok, result.error)
         self.assertEqual(result.value, {"affected": 1})
@@ -42,7 +42,7 @@ class Phase1BugfixTest(unittest.TestCase):
         session = Session(Database())
         session.execute("CREATE TABLE t (id INT PRIMARY KEY, age INT)")
         session.execute("INSERT INTO t VALUES (1, 20)")
-        session.execute("SELECT * FROM t WHERE id = 1")  # automatic HASH index on id
+        session.execute("CREATE INDEX t_id ON t (id) USING HASH").unwrap()
         session.execute("INSERT INTO t VALUES (2, 30)")
         self.assertEqual(session.execute("SELECT * FROM t WHERE id = 2").unwrap(), [{"id": 2, "age": 30}])
 

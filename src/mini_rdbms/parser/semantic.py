@@ -25,6 +25,7 @@ from .ast_nodes import (
     Between,
     BinaryOp,
     ColumnRef,
+    CatalogStatement,
     CreateIndexStatement,
     CreateTableStatement,
     DeleteStatement,
@@ -74,6 +75,16 @@ class SemanticAnalyzer:
             self._validate(statement.statement)
         elif isinstance(statement, CreateTableStatement):
             self._validate_create_table(statement)
+            if not statement.if_not_exists and self.catalog.get_table(statement.table):
+                raise SemanticError(f"table {statement.table} already exists")
+        elif isinstance(statement, CatalogStatement):
+            if statement.table:
+                schema = self._table(statement.table)
+                if statement.column:
+                    if schema.has_column(statement.column.name):
+                        raise SemanticError("duplicate column")
+                    if statement.column.primary_key or not statement.column.nullable:
+                        raise SemanticError("ADD COLUMN supports nullable non-key fields only")
         elif isinstance(statement, CreateIndexStatement):
             self._validate_create_index(statement)
         elif isinstance(statement, InsertStatement):
@@ -105,6 +116,8 @@ class SemanticAnalyzer:
     def _validate_create_index(self, statement: CreateIndexStatement) -> None:
         table = self._table(statement.table)
         self._column(table, statement.column)
+        if self.catalog.get_index(statement.name):
+            raise SemanticError(f"index {statement.name!r} already exists")
         if statement.index_type not in {"HASH", "BTREE"}:
             raise SemanticError(f"unsupported index type {statement.index_type}")
 
@@ -113,6 +126,9 @@ class SemanticAnalyzer:
         columns = list(statement.columns or tuple(column.name for column in table.columns))
         self._require_unique(columns, "INSERT column")
         schema_columns = [self._column(table, name) for name in columns]
+        for field in table.columns:
+            if not field.nullable and field.name not in columns:
+                raise SemanticError(f"missing required column {field.name!r}")
         for values in statement.values:
             if len(values) != len(schema_columns):
                 raise SemanticError("INSERT value count does not match column count")
@@ -145,6 +161,8 @@ class SemanticAnalyzer:
                 self._type(item.expression, scope, aggregates=True)
                 output_count += 1
             if item.alias:
+                if item.alias in aliases:
+                    raise SemanticError(f"duplicate output alias {item.alias!r}")
                 aliases.add(item.alias)
 
         for expression in statement.group_by:

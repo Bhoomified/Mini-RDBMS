@@ -1,3 +1,5 @@
+> Historical project notes. For the current behavior see [Phase 3](phase3_implementation.md).
+
 # Phase 2: query language and query engine
 
 Phase 1 ran single-table statements whose WHERE clause was a list of

@@ -16,8 +16,7 @@ class Executor:
         candidates = self.candidate_ids(statement, plan)
         if candidates is not None:
             records = (
-                (record_id, self.storage.fetch(statement.table, record_id))
-                for record_id in candidates
+                (record_id, self.storage.fetch(statement.table, record_id)) for record_id in candidates
             )
         else:
             records = iter(self.storage.scan(statement.table))
@@ -28,17 +27,30 @@ class Executor:
                 continue
             if self._matches(row, statement.conditions):
                 record_ids.add(record_id)
-                rows.append(row if statement.columns == ("*",) else {
-                    column: row[column] for column in statement.columns
-                })
+                rows.append(
+                    row
+                    if statement.columns == ("*",)
+                    else {column: row[column] for column in statement.columns}
+                )
         return ExecutionResult(rows, record_ids)
 
     def candidate_ids(self, statement, plan: QueryPlan) -> set[int] | None:
         """Return index candidates, or None when a full scan is required."""
         candidates = None
         index = self.indexes.get(plan.index_name) if plan.index_name else None
-        condition = next(
-            (item for item in statement.conditions if index and item.column == self.indexes.column(plan.index_name)),
+        condition = plan.predicate or next(
+            (
+                item
+                for item in statement.conditions
+                if index
+                and item.column == self.indexes.column(plan.index_name)
+                and item.value is not None
+                and (
+                    item.operator in {"<", "<=", ">", ">="}
+                    if plan.access_path.value == "BTREE_RANGE"
+                    else item.operator == "="
+                )
+            ),
             None,
         )
         if condition and index:
@@ -66,9 +78,10 @@ class Executor:
             ">": lambda a, b: a > b,
             ">=": lambda a, b: a >= b,
         }
+
         def check(item):
             left = row[item.column]
-            if (left is None or item.value is None) and item.operator not in {"=", "!=", "<>"}:
+            if left is None or item.value is None:
                 return False  # NULL cannot be ordered: a range test on NULL is never true
             return operations[item.operator](left, item.value)
 

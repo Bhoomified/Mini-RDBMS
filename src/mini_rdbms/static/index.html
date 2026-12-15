@@ -1,68 +1,36 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>MiniRDBMS Studio</title>
-    <link rel="stylesheet" href="/studio.css" />
-    <script defer src="/studio.js"></script>
-  </head>
-  <body>
-    <header>
-      <svg
-        width="25"
-        height="26"
-        viewBox="0 0 24 26"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.7"
-      >
-        <ellipse cx="12" cy="6" rx="9" ry="4" />
-        <path d="M3 6v14a9 4 0 0 0 18 0V6M3 13a9 4 0 0 0 18 0" />
-      </svg>
-      <strong>MiniRDBMS <span>Studio</span></strong>
-      <select id="database" aria-label="Open database"></select
-      ><button id="create">+ Database</button> <i></i><span id="connection">Connecting…</span
-      ><span id="mode"></span><button id="theme">◐ Theme</button>
-    </header>
-    <main>
-      <aside>
-        <div class="bar">
-          <b>Explorer</b><i></i><button id="refresh" title="Refresh schema">↻</button>
-        </div>
-        <div id="schema"></div>
-        <div class="actions">
-          <button id="newTable">+ Table</button><button id="sample">Load company sample</button>
-        </div>
-        <b>Laboratories</b><button id="bench">↗ &nbsp; Index benchmark</button
-        ><button id="lab">⇄ &nbsp; Two-session deadlock</button>
-      </aside>
-      <section>
-        <nav id="tabs"></nav>
-        <div class="bar tools">
-          <button class="primary" id="run" title="Ctrl / Cmd + Enter">▶ Run</button
-          ><button id="script">Run script</button><button id="explain">Explain</button
-          ><button id="analyze">Analyze</button><button id="format">Format</button><i></i>
-          <div id="tx"></div>
-        </div>
-        <div id="editor">
-          <pre id="lines"></pre>
-          <pre id="paint"></pre>
-          <textarea spellcheck="false" id="sql" aria-label="SQL editor" wrap="off"></textarea>
-        </div>
-        <nav id="views"></nav>
-        <div class="bar" id="summary"></div>
-        <div id="output"></div>
-      </section>
-      <aside id="inspect">
-        <div class="bar"><b>Engine inspector</b><i></i><button id="reload">↻</button></div>
-        <nav id="engines"></nav>
-        <div id="details"></div>
-      </aside>
-    </main>
-    <footer>
-      <span id="status" role="status">Ready</span><i></i>Ctrl ↵ &nbsp; Run selection or current statement
-      &nbsp; · &nbsp; Ctrl Shift ↵ &nbsp; Run script
-    </footer>
-  </body>
-</html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mini RDBMS</title>
+<link rel="stylesheet" href="/studio.css"></head>
+<body><main>
+<section class="hero"><div><h1>Mini RDBMS</h1><p class="subtitle">A small, inspectable database engine running locally.</p></div><div class="badge" id="connection">local database</div></section>
+<section class="grid">
+<div class="card"><h2>SQL workspace</h2>
+<textarea id="sql">SELECT * FROM students;</textarea>
+<div class="toolbar"><button onclick="runSql()">Run SQL</button><button class="secondary" onclick="explainSql()">Explain</button><button class="secondary" onclick="runSql('BEGIN;')">Begin</button><button class="secondary" onclick="runSql('COMMIT;')">Commit</button><button class="warning" onclick="runSql('ROLLBACK;')">Rollback</button><span class="status" id="status">Ready</span></div>
+<div class="result" id="result"><p class="small">Run a statement to see its result.</p></div></div>
+<aside class="card"><h2>Database</h2><div id="schema"><p class="small">Loading schema…</p></div></aside>
+</section>
+<section class="card" style="margin-top:18px"><h2>Engine walkthrough</h2>
+<div id="engines" class="grid" style="grid-template-columns:repeat(4,1fr);gap:10px">
+<div class="schema-item" style="background:var(--lav)"><strong>E1 · Parsing</strong><span class="small">Lexer, parser, AST, semantic checks</span></div>
+<div class="schema-item" style="background:var(--blue)"><strong>E2 · Optimizer</strong><span class="small">Full scan, HASH, or B+Tree plan</span></div>
+<div class="schema-item" style="background:var(--peach)"><strong>E3 · Transactions</strong><span class="small">Locks, undo, commit, rollback</span></div>
+<div class="schema-item" style="background:var(--mint)"><strong>E4 · Storage</strong><span class="small">Records, pages, indexes, WAL</span></div>
+</div><h3>Last execution trace</h3><div id="trace"><p class="small">Run SQL to see E1 → E2 → E3 → E4.</p></div></section>
+<section class="card" style="margin-top:18px"><h2>Working examples</h2>
+<p class="small">These buttons execute immediately against the connected database.</p>
+<div class="toolbar"><button onclick="setupDemo()">Create demo data</button><button onclick="insertExample()">Insert row</button><button onclick="runSql('SELECT * FROM students WHERE age >= 18;')">Select adults</button><button onclick="runSql('EXPLAIN SELECT * FROM students WHERE id = 1;')">Explain query</button></div></section>
+<section class="card" style="margin-top:18px"><h2>Phase 2 examples</h2>
+<p class="small">Creates <b>departments</b> and <b>staff</b>, then tries GROUP BY, HAVING, JOIN, ORDER BY and LIMIT. Each button only fills and runs the SQL box, so you can edit and run again.</p>
+<div class="toolbar"><button onclick="setupDemo2()">Create company data</button>
+<button class="secondary" onclick="runSql('SELECT dept_id, COUNT(*) AS people, AVG(salary) AS avg_pay FROM staff WHERE dept_id IS NOT NULL GROUP BY dept_id HAVING COUNT(*) >= 2 ORDER BY avg_pay DESC;')">GROUP BY + HAVING</button>
+<button class="secondary" onclick="runSql('SELECT s.name, d.dept_name FROM staff s JOIN departments d ON s.dept_id = d.dept_id ORDER BY s.name;')">JOIN</button>
+<button class="secondary" onclick="runSql('SELECT d.dept_name, COUNT(s.emp_id) AS people, SUM(s.salary) AS payroll FROM departments d LEFT JOIN staff s ON d.dept_id = s.dept_id GROUP BY d.dept_name ORDER BY payroll DESC;')">LEFT JOIN + SUM</button>
+<button class="secondary" onclick="runSql('SELECT name, salary FROM staff ORDER BY salary DESC LIMIT 3;')">Top 3 salaries</button>
+<button class="secondary" onclick="runSql(&quot;SELECT name FROM staff WHERE dept_id IN (1, 3) OR name LIKE 'Z%';&quot;)">IN / LIKE / OR</button>
+<button class="secondary" onclick="runSql('EXPLAIN SELECT d.dept_name, AVG(s.salary) AS avg_pay FROM staff s JOIN departments d ON s.dept_id = d.dept_id GROUP BY d.dept_name ORDER BY avg_pay DESC;')">Explain a JOIN</button></div></section>
+</main>
+<script src="/studio.js"></script></body></html>

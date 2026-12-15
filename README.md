@@ -1,4 +1,4 @@
-# MiniRDBMS Studio
+# Mini RDBMS
 
 **Mini Relational Database Management System with Query Processing, Transaction Management and Physical Storage Support**
 
@@ -29,12 +29,12 @@ python examples/transaction_demo.py
 
 The source launchers are `python main.py` and `python web.py`. Script files support multiline SQL. Commands on one interactive line can contain several statements. The first error stops a batch. Earlier commits remain. Use a new database for demos. The historical Phase 2 script drops its own example tables.
 
-## Studio
+## SQL workspace
 
-- **+ Database** creates an empty local database. The selector switches the current tab. **+ Tab** opens an independent session on the selected database. Switching or closing an active tab asks before rolling back.
-- Expand tables to browse rows and prepare SQL. Insert, update by primary key, delete by primary key, drop and index controls put editable SQL in the editor. Clicking an existing index drafts its removal. Only Run submits these drafts. Sample loading skips existing company tables.
-- **Run** executes a selection or the statement at the caret. Ctrl or Cmd+Enter runs it. Add Shift for the script. Choose a statement from the result selector to revisit its trace. Grid filtering, sorting and 50-row pages are local. Copy and CSV include all filtered rows.
-- **Explain** plans without running a SELECT. **Analyze** runs it. E1 shows tokens and AST, E2 shows estimates and operator counts, E3 polls live transaction state and E4 decodes current heap images. Indexes lists hash entries or B+ tree nodes. Refresh the inspector for changes from another tab. The two labs each create a separate in-memory database.
+- Use **Create demo data** for students or **Create company data** for the JOIN examples. Each browser tab has a separate session on the default database.
+- **Run SQL** runs one statement or a script. Begin, Commit and Rollback use the same session. The Database sidebar refreshes after SQL.
+- Use **Explain** on a single SELECT or type EXPLAIN and click **Run SQL**. The original Engine walkthrough cards automatically replay parsing, transaction locks, optimizer selection and storage access. Plain EXPLAIN plans only. Type EXPLAIN ANALYZE SELECT to see measured fetches and rows.
+- The database manager, detailed inspection and labs remain available through the [local API](docs/architecture.md). Use the CLI for a different database file.
 - [Five-minute walkthrough](docs/demo.md) · [Viva guide](docs/viva_guide.md) · [Decisions and tests](docs/phase3_implementation.md) · [Recovery audit](docs/repository_audit.md)
 
 ## SQL surface

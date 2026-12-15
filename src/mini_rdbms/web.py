@@ -136,6 +136,14 @@ class WebState:
                 with db.transactions.guard:
                     if s.executor.transaction:
                         raise ValueError("finish the transaction before loading samples")
+                    if action == "demo":
+                        if db.catalog.get_table("students") is None:
+                            s.execute("CREATE TABLE students (id INT PRIMARY KEY, name TEXT, age INT)").unwrap()
+                        rows = s.execute("SELECT COUNT(*) AS n FROM students").unwrap()[0]["n"]
+                        if rows:
+                            return dict(ok=True, value={"rows": rows})
+                        sql = "INSERT INTO students VALUES (1, 'Alice', 20), (2, 'Bob', 17)"
+                        return tab.response(sql, s.execute(sql))
                     if any(db.catalog.get_table(n) for n in ("departments", "staff")):
                         return dict(ok=True, value={"created": "already present"})
                     for statement in COMPANY_SETUP:

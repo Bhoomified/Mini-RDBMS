@@ -32,9 +32,9 @@ The source launchers are `python main.py` and `python web.py`. Script files supp
 ## SQL workspace
 
 - Use **Create demo data** for students or **Create company data** for the JOIN examples. Each browser tab has a separate session on the default database.
-- **Run SQL** runs one statement or a script. Begin, Commit and Rollback use the same session. The Database sidebar refreshes after SQL.
+- **Run SQL** runs one statement or a script. Begin, Commit, End and Rollback use the same session. The Database sidebar refreshes after SQL.
 - Use **Explain** on a single SELECT or type EXPLAIN and click **Run SQL**. The original Engine walkthrough cards automatically replay parsing, transaction locks, optimizer selection and storage access. Plain EXPLAIN plans only. Type EXPLAIN ANALYZE SELECT to see measured fetches and rows.
-- The database manager, detailed inspection and labs remain available through the [local API](docs/architecture.md). Use the CLI for a different database file.
+- The database manager, detailed inspection and labs remain available through the [local API](docs/architecture.md). Choose an existing database or + New database… in the Database dropdown. Finish active transactions before switching. End commits like Commit.
 - [Five-minute walkthrough](docs/demo.md) · [Viva guide](docs/viva_guide.md) · [Decisions and tests](docs/phase3_implementation.md) · [Recovery audit](docs/repository_audit.md)
 
 ## SQL surface

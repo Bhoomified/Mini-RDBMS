@@ -52,9 +52,42 @@ const cards = [...track.children];
 track.classList.add("walkthrough");
 let revision = 0;
 let session;
-const ready = post("sessions").then((data) => {
+let activeDatabase;
+const selector = $("database");
+selector.onchange = async () => {
+  const selected = selector.value;
+  selector.value = activeDatabase;
+  const create = !selected;
+  const database = create ? prompt("New database name")?.trim() : selected;
+  if (!database) return;
+
+  stopPlayback();
+  selector.disabled = true;
+  const buttons = document.querySelectorAll("button");
+  buttons.forEach(button => button.disabled = true);
+  try {
+    const status = await post("status");
+    if (status.transaction) throw Error("Commit, End or Rollback before switching databases.");
+    const next = await post(create ? "create" : "sessions", { database });
+    const previous = session;
+    session = next.session;
+    activeDatabase = next.database;
+    $("result").replaceChildren();
+    $("trace").replaceChildren();
+    $("status").textContent = "Ready";
+    await refresh();
+    await post("close", { session: previous });
+  } catch (error) {
+    showError(error);
+  } finally {
+    selector.disabled = false;
+    buttons.forEach(button => button.disabled = false);
+  }
+};
+const ready = post("sessions").then(async (data) => {
   session = data.session;
-  return refresh();
+  await refresh();
+  selector.disabled = false;
 });
 ready.catch(showError);
 
@@ -75,7 +108,10 @@ function showError(error) {
 }
 
 async function refresh() {
-  const [schema, status] = await Promise.all([post("schema"), post("status")]);
+  const [schema, status, databases] = await Promise.all([post("schema"), post("status"), post("databases")]);
+  activeDatabase = status.database;
+  selector.replaceChildren(...databases.names.map(name => new Option(name, name)), new Option("+ New database…", ""));
+  selector.value = activeDatabase;
   $("connection").textContent =
     (status.transaction ? "transaction active" : "connected") + " · data/" + status.database + ".db";
   $("schema").innerHTML =
@@ -170,6 +206,7 @@ async function submit(route, sql) {
   $("status").textContent = "Running…";
   try {
     await ready;
+    selector.disabled = true;
     const data = await post(route, { sql });
     if (revision !== id) return;
     const results = data.results || [data];
@@ -183,10 +220,11 @@ async function submit(route, sql) {
     $("result").scrollTop = 0;
     renderTrace(results.flatMap((r) => r.trace || []));
     await refresh();
+    if (id === revision) selector.disabled = false;
     if (id === revision && results.some((r) => r.ok && r.statement === "ExplainStatement"))
       await playback(results, id);
   } catch (error) {
-    if (id === revision) showError(error);
+    if (id === revision) { selector.disabled = false; showError(error); }
   }
 }
 function runSql(sql = $("sql").value) {
@@ -203,11 +241,13 @@ function explainSql() {
 async function insertExample() {
   try {
     await ready;
+    selector.disabled = true;
     const data = await post("query", { sql: "SELECT MAX(id) AS highest FROM students" });
     const id = (data.rows[0].highest ?? 0) + 1;
     if (!Number.isSafeInteger(id)) throw Error("Choose a student ID manually.");
     return runSql("INSERT INTO students VALUES (" + id + ", 'Alice', 20);");
   } catch (error) {
+    selector.disabled = false;
     showError(error);
   }
 }

@@ -9,9 +9,9 @@
 <section class="grid">
 <div class="card"><h2>SQL workspace</h2>
 <textarea id="sql">SELECT * FROM students;</textarea>
-<div class="toolbar"><button onclick="runSql()">Run SQL</button><button class="secondary" onclick="explainSql()">Explain</button><button class="secondary" onclick="runSql('BEGIN;')">Begin</button><button class="secondary" onclick="runSql('COMMIT;')">Commit</button><button class="warning" onclick="runSql('ROLLBACK;')">Rollback</button><span class="status" id="status">Ready</span></div>
+<div class="toolbar"><button onclick="runSql()">Run SQL</button><button class="secondary" onclick="explainSql()">Explain</button><button class="secondary" onclick="runSql('BEGIN;')">Begin</button><button class="secondary" onclick="runSql('COMMIT;')">Commit</button><button class="secondary" onclick="runSql('END;')">End</button><button class="warning" onclick="runSql('ROLLBACK;')">Rollback</button><span class="status" id="status">Ready</span></div>
 <div class="result" id="result"><p class="small">Run a statement to see its result.</p></div></div>
-<aside class="card"><h2>Database</h2><div id="schema"><p class="small">Loading schema…</p></div></aside>
+<aside class="card"><h2>Database</h2><select id="database" aria-label="Active database" disabled></select><div id="schema"><p class="small">Loading schema…</p></div></aside>
 </section>
 <section class="card" style="margin-top:18px"><h2>Engine walkthrough</h2>
 <div id="engines" class="grid" style="grid-template-columns:repeat(4,1fr);gap:10px">

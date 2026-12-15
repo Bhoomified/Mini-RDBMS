@@ -1,40 +1,33 @@
-# MiniRDBMS Studio
+# Mini RDBMS
 
 **Mini Relational Database Management System with Query Processing, Transaction Management and Physical Storage Support**
 
 A SQL result hides the decisions that produced it. This undergraduate project lets you follow a statement from source text to record locations, compare access paths, and watch two transactions contend for locks. The engine, CLI and localhost server use the Python standard library. The browser uses HTML, CSS and vanilla JavaScript.
 
-## Install and run on macOS or Linux
+## Run on localhost
 
-Use Python 3.10 or newer. Run these commands from the Phase 3 checkout. POSIX file locking requires macOS or Linux.
-
-```sh
-cd Mini-RDBMS
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-python -m unittest discover -s tests -v
-minirdb-web
-```
-
-Open http://127.0.0.1:8765/ and stop the server with Ctrl+C. Both launchers default to **data/minirdb.db under the current working directory**. Start from the same directory each time. Use one application at a time per database file. From another activated terminal you can use a separate database.
+Open a terminal in the Mini-RDBMS folder and run one command with Python 3.10+ on macOS or Linux.
 
 ```sh
-minirdb --database data/exercise.db
-# Enter SQL on a line, then EXIT or QUIT
-minirdb --database "data/demo_$(date +%s).db" examples/phase3_demo.sql
-python benchmarks/phase3.py --rows 1000
-python examples/transaction_demo.py
+python3 web.py
 ```
 
-The source launchers are `python main.py` and `python web.py`. Script files support multiline SQL. Commands on one interactive line can contain several statements. The first error stops a batch. Earlier commits remain. Use a new database for demos. The historical Phase 2 script drops its own example tables.
+Open [http://localhost:8765/](http://localhost:8765/). No pip install, virtual environment or test run is required. Keep the terminal open while using the app. Press Ctrl+C to stop it.
 
-## Studio
+The default database is **data/minirdb.db** under the current working directory. Start in the same folder each time to reopen it. Use one application at a time per database file.
 
-- **+ Database** creates an empty local database. The selector switches the current tab. **+ Tab** opens an independent session on the selected database. Switching or closing an active tab asks before rolling back.
-- Expand tables to browse rows and prepare SQL. Insert, update by primary key, delete by primary key, drop and index controls put editable SQL in the editor. Clicking an existing index drafts its removal. Only Run submits these drafts. Sample loading skips existing company tables.
-- **Run** executes a selection or the statement at the caret. Ctrl or Cmd+Enter runs it. Add Shift for the script. Choose a statement from the result selector to revisit its trace. Grid filtering, sorting and 50-row pages are local. Copy and CSV include all filtered rows.
-- **Explain** plans without running a SELECT. **Analyze** runs it. E1 shows tokens and AST, E2 shows estimates and operator counts, E3 polls live transaction state and E4 decodes current heap images. Indexes lists hash entries or B+ tree nodes. Refresh the inspector for changes from another tab. The two labs each create a separate in-memory database.
+For the optional command-line shell, run `python3 main.py --database data/exercise.db`. Enter SQL on one line and type EXIT to quit. For the demo use a fresh database with `python3 main.py --database data/demo.db examples/phase3_demo.sql`.
+
+Script files support multiline SQL. Commands on one interactive line can contain several statements. The first error stops a batch. Earlier commits remain. Use a new database for demos. The historical Phase 2 script drops its own example tables.
+
+## SQL workspace
+
+![Mini RDBMS pastel SQL workspace and four engine walkthrough cards](docs/web-preview.png)
+
+- Use **Create demo data** for students or **Create company data** for the JOIN examples. Each browser tab has a separate session on the default database.
+- **Run SQL** runs one statement or a script. Begin, Commit, End and Rollback use the same session. The Database sidebar refreshes after SQL.
+- Use **Explain** on a single SELECT or type EXPLAIN and click **Run SQL**. The original Engine walkthrough cards automatically replay parsing, transaction locks, optimizer selection and storage access. Plain EXPLAIN plans only. Type EXPLAIN ANALYZE SELECT to see measured fetches and rows.
+- The database manager, detailed inspection and labs remain available through the [local API](docs/architecture.md). Choose an existing database or + New database… in the Database dropdown. Finish active transactions before switching. End commits like Commit.
 - [Five-minute walkthrough](docs/demo.md) · [Viva guide](docs/viva_guide.md) · [Decisions and tests](docs/phase3_implementation.md) · [Recovery audit](docs/repository_audit.md)
 
 ## SQL surface
@@ -61,8 +54,8 @@ The dialect includes INT, FLOAT, TEXT, BOOL, NOT NULL, one primary key, nullable
 | optimizer, query | E2 chooses explicit hash equality, B+ equality, B+ range or a scan. It rechecks the full predicate. An equijoin can use hashing, other joins use nested loops. |
 | transactions | E3 tracks transaction state, S/X locks, reverse undo and a wait-for graph. |
 | storage | E4 owns the catalog, binary codec, heap, slotted pages, physical file and WAL. |
-| integration, execution | Database shares engines across sessions. StatementExecutor coordinates validation, locking, execution and commit. Manager and labs support Studio. |
-| main.py, web.py, static | CLI, HTTP adapter and packaged Studio interface. |
+| integration, execution | Database shares engines across sessions. StatementExecutor coordinates validation, locking, execution and commit. Manager and labs support the local API. |
+| main.py, web.py, static | CLI, HTTP adapter and pastel web interface. |
 
 The root also contains tests/unit, tests/integration, examples, benchmarks and docs. [API and architecture](docs/architecture.md) describes the session routes.
 

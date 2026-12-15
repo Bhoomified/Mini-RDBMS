@@ -187,6 +187,7 @@ class CreateTableStatement:
 
     table: str
     columns: tuple[ColumnDefinition, ...]
+    if_not_exists: bool = False
 
 
 @dataclass(frozen=True)
@@ -272,7 +273,15 @@ class TransactionStatement:
     action: str
 
 
+@dataclass(frozen=True)
+class CatalogStatement:
+    action: str
+    table: str | None = None
+    column: ColumnDefinition | None = None
+
+
 Statement = Union[
+    CatalogStatement,
     CreateTableStatement,
     CreateIndexStatement,
     InsertStatement,
@@ -289,6 +298,7 @@ class ExplainStatement:
     """EXPLAIN wrapper around a supported statement."""
 
     statement: Statement
+    analyze: bool = False
 
 
 # --------------------------------------------------------------------------

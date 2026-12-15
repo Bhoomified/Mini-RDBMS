@@ -1,352 +1,86 @@
-# Mini RDBMS Rebuild
+# MiniRDBMS Studio
 
-A relational database engine built from scratch in pure Python (standard library only): SQL lexer, parser, semantic checks, query planner, indexes, transactions, locking, binary storage, WAL and recovery. No SQLite, no ORM, no parser library.
+**Mini Relational Database Management System with Query Processing, Transaction Management and Physical Storage Support**
 
-> College mini-project, not a production database. Readable algorithms and explicit data flow over completeness.
+A SQL result hides the decisions that produced it. This undergraduate project lets you follow a statement from source text to record locations, compare access paths, and watch two transactions contend for locks. The engine, CLI and localhost server use the Python standard library. The browser uses HTML, CSS and vanilla JavaScript.
 
----
+## Install and run on macOS or Linux
 
-## 1. Quick start
+Use Python 3.10 or newer. Run these commands from the Phase 3 checkout. POSIX file locking requires macOS or Linux.
 
-**Requirements:** Python 3.10+ (project metadata). Validated on Python 3.9.6.
-
-Run everything from inside `MiniRDBMS_Rebuild/`.
-
-### 1.1 Setup
-
-**macOS / Linux**
-
-```bash
+```sh
+cd Mini-RDBMS
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --editable .
+python -m pip install -e .
+python -m unittest discover -s tests -v
+minirdb-web
 ```
 
-**Windows (PowerShell)**
+Open http://127.0.0.1:8765/ and stop the server with Ctrl+C. Both launchers default to **data/minirdb.db under the current working directory**. Start from the same directory each time. Use one application at a time per database file. From another activated terminal you can use a separate database.
 
-```powershell
-py -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install --editable .
-```
-
-If PowerShell blocks activation, run this once in the same window and activate again:
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-```
-
-**Windows (Command Prompt)**
-
-```bat
-py -m venv .venv
-.venv\Scripts\activate.bat
-python -m pip install --editable .
-```
-
-### 1.2 Run the app
-
-After installation, from any directory:
-
-```bash
-minirdb          # interactive CLI shell
-minirdb-web      # local web GUI
-```
-
-Without installation, from the project directory:
-
-| Action | macOS / Linux | Windows |
-|---|---|---|
-| CLI shell | `python3 main.py` | `python main.py` |
-| Web GUI | `python3 web.py` | `python web.py` |
-
-Web GUI opens at <http://127.0.0.1:8000> (SQL execution, `EXPLAIN`, transaction buttons, result tables, schema and index views, same database file as the CLI).
-
-### 1.3 Run SQL scripts and demos
-
-These work the same on every OS (use `python3` on macOS/Linux if `python` is not available):
-
-```bash
-python main.py --database data/minirdb.db examples/demo.sql
-python main.py --database data/phase2_demo.db examples/phase2_demo.sql
+```sh
+minirdb --database data/exercise.db
+# Enter SQL on a line, then EXIT or QUIT
+minirdb --database "data/demo_$(date +%s).db" examples/phase3_demo.sql
+python benchmarks/phase3.py --rows 1000
 python examples/transaction_demo.py
 ```
 
-The default database file is `data/minirdb.db`. Use `--database` to pick another path.
+The source launchers are `python main.py` and `python web.py`. Script files support multiline SQL. Commands on one interactive line can contain several statements. The first error stops a batch. Earlier commits remain. Use a new database for demos. The historical Phase 2 script drops its own example tables.
 
-### 1.4 Run tests (122 tests)
+## Studio
 
-**macOS / Linux**
+- **+ Database** creates an empty local database. The selector switches the current tab. **+ Tab** opens an independent session on the selected database. Switching or closing an active tab asks before rolling back.
+- Expand tables to browse rows and prepare SQL. Insert, update by primary key, delete by primary key, drop and index controls put editable SQL in the editor. Clicking an existing index drafts its removal. Only Run submits these drafts. Sample loading skips existing company tables.
+- **Run** executes a selection or the statement at the caret. Ctrl or Cmd+Enter runs it. Add Shift for the script. Choose a statement from the result selector to revisit its trace. Grid filtering, sorting and 50-row pages are local. Copy and CSV include all filtered rows.
+- **Explain** plans without running a SELECT. **Analyze** runs it. E1 shows tokens and AST, E2 shows estimates and operator counts, E3 polls live transaction state and E4 decodes current heap images. Indexes lists hash entries or B+ tree nodes. Refresh the inspector for changes from another tab. The two labs each create a separate in-memory database.
+- [Five-minute walkthrough](docs/demo.md) · [Viva guide](docs/viva_guide.md) · [Decisions and tests](docs/phase3_implementation.md) · [Recovery audit](docs/repository_audit.md)
 
-```bash
-PYTHONPATH=src python -m unittest discover -s tests -v
-```
+## SQL surface
 
-**Windows (PowerShell)**
-
-```powershell
-$env:PYTHONPATH = "src"
-python -m unittest discover -s tests -v
-```
-
-**Windows (Command Prompt)**
-
-```bat
-set PYTHONPATH=src
-python -m unittest discover -s tests -v
-```
-
-### 1.5 Run benchmarks
-
-**macOS / Linux**
-
-```bash
-PYTHONPATH=src python benchmarks/benchmark.py
-PYTHONPATH=src python benchmarks/benchmark_phase2.py
-```
-
-**Windows (PowerShell)**
-
-```powershell
-$env:PYTHONPATH = "src"
-python benchmarks/benchmark.py
-python benchmarks/benchmark_phase2.py
-```
-
-**Windows (Command Prompt)**
-
-```bat
-set PYTHONPATH=src
-python benchmarks/benchmark.py
-python benchmarks/benchmark_phase2.py
-```
-
-`benchmark.py` inserts 10,000 rows and times indexed lookup vs full scan. `benchmark_phase2.py` compares hash join vs nested-loop join and times GROUP BY, ORDER BY + LIMIT, and OR/IN filters. Results depend on hardware, Python version and workload.
-
----
-
-## 2. Problem statement
-
-Database systems combine language processing, data structures, storage management, integrity rules and concurrency control. This project implements a small integrated system that demonstrates all of these in a form that can be inspected and explained in a project review.
-
-## 3. Objectives
-
-- Accept a documented SQL subset.
-- Tokenize and parse SQL into an abstract syntax tree.
-- Validate statements against catalog metadata.
-- Select full-scan or indexed access paths.
-- Enforce basic type and key constraints.
-- Support transactions, rollback, locking and deadlock detection.
-- Store records using binary encodings and slotted pages.
-- Persist database state and recover committed WAL images.
-- Provide tests, demonstrations and repeatable benchmarks.
-- Phase 2: run a complete single-statement query language (expressions, joins, grouping, aggregates, sorting, limits) on the same binary storage.
-
-## 4. Technology stack
-
-- Python 3.10 or newer
-- Standard library only: `dataclasses`, `enum`, `struct`, `threading`, `argparse`, `unittest`
-- No SQLite, SQLAlchemy, ORM, pickle, JSON database files or parser library
-
-## 5. Architecture
-
-```text
-SQL text
-  -> Lexer
-  -> recursive-descent Parser
-  -> AST
-  -> SemanticAnalyzer + Catalog (+ Scope for names)
-  -> Planner (index or full scan for the FROM table)
-  -> QueryEngine pipeline (Phase 2): scan -> join -> filter -> group
-     -> having -> project -> sort -> distinct -> limit
-  -> StorageEngine / IndexManager
-  -> Result
-```
-
-`Database` owns the shared catalog, storage, index, WAL and transaction components. Each `Session` owns its transaction state and statement executor. See `docs/architecture.md` for the data flow.
-
-## 6. Four primary engines
-
-| Engine | Where | What it does |
-|---|---|---|
-| **E1 Query parsing** | `parser/` | Lexer with source positions, recursive-descent parser producing AST dataclasses, semantic validation of names, types and constraints. |
-| **E2 Query optimization** | `optimizer/` | Planner picks full scan, hash lookup, B+Tree equality or B+Tree range. Executor fetches candidates and evaluates every remaining predicate. |
-| **E3 Transactions and concurrency** | `transactions/` | Transaction state, reverse-order undo, shared/exclusive table locks, `Condition` waiting, wait-for graph cycle detection. |
-| **E4 Storage and integrity** | `storage/` | Schema-driven binary records, fixed and slotted pages, heap files, catalog, binary DB image, WAL. Validates types, NULLability and primary-key uniqueness before writes. |
-
-## 7. Project structure
-
-```text
-MiniRDBMS_Rebuild/
-├── src/mini_rdbms/
-│   ├── common/          # Errors, Result, shared types and protocols
-│   ├── parser/          # Tokens, lexer, grammar, AST, parser, semantics
-│   ├── storage/         # Codec, pages, heap, catalog, WAL, persistence
-│   ├── optimizer/       # Hash index, B+Tree, planner, executor
-│   ├── transactions/    # Undo, locks, wait-for graph, manager
-│   ├── query/           # Phase 2: evaluator, operators, query engine
-│   ├── execution/       # SQL statement executor
-│   └── integration/     # Database and Session
-├── tests/
-│   ├── unit/
-│   └── integration/
-├── docs/
-├── benchmarks/
-├── examples/
-├── data/
-├── pyproject.toml
-└── main.py
-```
-
-## 8. Supported SQL grammar
+See the [grammar](docs/sql_grammar.ebnf). Identifiers are case-sensitive. Quote strings with single quotes and double an embedded quote. Line and block comments are accepted.
 
 ```sql
-CREATE TABLE table_name (
-    column_name INT|FLOAT|TEXT|BOOL [NOT NULL] [PRIMARY KEY],
-    ...
-);
-
-CREATE INDEX index_name ON table_name (column_name)
-    [USING HASH|BTREE];
-
-INSERT INTO table_name [(column, ...)]
-    VALUES (value, ...), (value, ...);
-
-SELECT [DISTINCT] *|expression [AS name], ...
-    FROM table [alias]
-    [[INNER] JOIN | LEFT [OUTER] JOIN table [alias] ON condition | CROSS JOIN table] ...
-    [WHERE condition]
-    [GROUP BY expression, ...]
-    [HAVING condition]
-    [ORDER BY expression [ASC|DESC], ...]
-    [LIMIT n [OFFSET m]];
-
-UPDATE table_name SET column = expression [, ...]
-    [WHERE condition];
-
-DELETE FROM table_name
-    [WHERE condition];
-
-DROP TABLE [IF EXISTS] table_name;
-DROP INDEX [IF EXISTS] index_name;
-
-BEGIN [TRANSACTION];
-COMMIT;
-ROLLBACK;
-EXPLAIN statement;
+CREATE TABLE IF NOT EXISTS scores (id INT PRIMARY KEY, mark FLOAT, note TEXT);
+INSERT INTO scores VALUES (1, 8.5, 'one; two'), (2, 6, NULL);
+CREATE INDEX marks ON scores (mark) USING BTREE;
+BEGIN;
+UPDATE scores SET mark = mark + 1 WHERE id = 2;
+END;
+EXPLAIN ANALYZE SELECT * FROM scores WHERE mark >= 8 ORDER BY mark;
 ```
 
-**Expressions and conditions (Phase 2):**
+The dialect includes INT, FLOAT, TEXT, BOOL, NOT NULL, one primary key, nullable non-key ALTER TABLE ADD COLUMN, DROP TABLE/INDEX with optional IF EXISTS, CREATE INDEX USING HASH or BTREE, SHOW TABLES, DESCRIBE, SHOW INDEXES [FROM table], multi-row INSERT, UPDATE, DELETE and SELECT. Queries support arithmetic, comparisons, Boolean expressions, IS NULL, IN, BETWEEN, LIKE, DISTINCT, INNER/LEFT/CROSS joins, GROUP BY, HAVING, COUNT/SUM/AVG/MIN/MAX, ORDER BY and LIMIT with OFFSET.
 
-- Logic: `AND`, `OR`, `NOT`
-- Comparison: `=`, `!=`, `<>`, `<`, `<=`, `>`, `>=`
-- Arithmetic: `+ - * / %`
-- Predicates: `IS [NOT] NULL`, `[NOT] IN (...)`, `[NOT] BETWEEN ... AND ...`, `[NOT] LIKE` (`%` any text, `_` one char, case-sensitive)
-- Qualified names such as `e.salary`
-- Aggregates: `COUNT(*)`, `COUNT([DISTINCT] x)`, `SUM`, `AVG`, `MIN`, `MAX`
-- Scalar functions: `UPPER`, `LOWER`, `LENGTH`, `ABS`, `ROUND`, `COALESCE`
-- Literals: integers (also negative), floats, strings, `NULL`, `TRUE`, `FALSE`
+## Architecture and source map
 
-Authoritative grammar: `docs/sql_grammar.ebnf`. Phase 2 details: `docs/phase2_query_engine.md`.
+| Directory under src/mini_rdbms | Responsibility |
+| --- | --- |
+| parser, common | E1 scans positioned tokens, builds typed syntax trees and resolves names and types against catalog metadata. |
+| optimizer, query | E2 chooses explicit hash equality, B+ equality, B+ range or a scan. It rechecks the full predicate. An equijoin can use hashing, other joins use nested loops. |
+| transactions | E3 tracks transaction state, S/X locks, reverse undo and a wait-for graph. |
+| storage | E4 owns the catalog, binary codec, heap, slotted pages, physical file and WAL. |
+| integration, execution | Database shares engines across sessions. StatementExecutor coordinates validation, locking, execution and commit. Manager and labs support Studio. |
+| main.py, web.py, static | CLI, HTTP adapter and packaged Studio interface. |
 
-**Not supported:** subqueries, `UNION`, views, `RIGHT`/`FULL` joins, window functions, `INSERT ... SELECT`, `CAST`, date types, multi-column keys.
+The root also contains tests/unit, tests/integration, examples, benchmarks and docs. [API and architecture](docs/architecture.md) describes the session routes.
 
-## 9. Lexer, parser and AST
+### Transaction and persistence boundaries
 
-The lexer scans left to right with anchored regular expressions (identifiers, numbers, strings with doubled-quote escaping, operators, punctuation, comments). Bad characters and unterminated strings raise position-aware `LexicalError`s. The parser is handwritten recursive descent, one method per major grammar rule, and builds typed dataclasses rather than passing raw SQL around.
+BEGIN enters ACTIVE. COMMIT, END or END TRANSACTION commits. ROLLBACK aborts. Both routes return to IDLE. Any SQL error during an explicit transaction aborts all of it, including syntax and validation errors. Nested BEGIN and transactional DDL are rejected. Standalone writes auto-commit. Readers take shared table locks. Writers lock before reading candidates. Locks last to transaction end, with a three-second conflict timeout and youngest-cycle-member victim selection. A condition serializes statement work per database and releases its guard when waiting. Durable databases allow one writer because a commit serializes the entire image. Other processes can hold stale snapshots. A file lock and version check reject conflicting or stale publication. Reopen stale handles.
 
-```sql
-SELECT name FROM students WHERE age >= 18 AND id = 5;
-```
+A 4096-byte superblock stores a SHA-256 digest of the binary payload. Logical heap pages contain a header, slot directory and schema-encoded rows. Stable logical record IDs map to page and slot. Each commit syncs a temporary image, appends and syncs WAL page images and COMMIT, then atomically replaces the database and syncs its directory before clearing the log. Opening validates and replays committed images. [Storage details](docs/storage_format.md)
 
-```text
-SelectStatement(
-  table="students",
-  columns=("name",),
-  conditions=(
-    Condition(column="age", operator=">=", value=18),
-    Condition(column="id", operator="=", value=5),
-  ),
-)
-```
+## Measurements and limits
 
-Phase 2 keeps the full expression tree, e.g. `WHERE salary > 70000 OR name LIKE 'A%'`:
+The isolated lab inserts keys 0 through 999 and compares identical predicates before and after each index. Five timed SQL executions include parsing through statement completion. Each result is checked for equality. One Python 3.12 Linux run produced these medians in milliseconds. Construction includes CREATE INDEX and is excluded from query times.
 
-```text
-BinaryOp("OR",
-  BinaryOp(">", ColumnRef("salary"), Literal(70000)),
-  Like(ColumnRef("name"), Literal("A%")))
-```
+| Predicate | Path | Rows examined | Rows returned | Median ms | Build ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| k = 500 | Scan | 1000 | 1 | 2.2095 | — |
+| k = 500 | Hash | 1 | 1 | 0.1313 | 1.4074 |
+| k >= 900 | Scan | 1000 | 100 | 1.8837 | — |
+| k >= 900 | B+ range | 100 | 100 | 0.4456 | 3.3452 |
 
-`EXPLAIN` prints the tokens, AST, semantic result, chosen access plan and (Phase 2) the full operator pipeline.
-
-## 10. Indexing and access paths
-
-- **B+Tree:** bounded internal nodes, linked leaves, duplicate-key RID sets, splits, deletion with redistribution and merging, root shrinking. Equality descends root to leaf; ranges walk linked leaves.
-- **Hash index:** dictionary of value to RID set, equality only.
-- **Full scan:** always available, visits every record, preserves stable order.
-- **Indexed lookup:** index produces candidate RIDs, then the executor still evaluates all residual conditions, so an index never changes query results. `UPDATE` and `DELETE` use the same mechanism.
-- Index definitions are persisted and rebuilt when the database reopens.
-
-## 11. Transactions and locking
-
-- `BEGIN` starts a transaction; writes register undo callbacks.
-- `COMMIT` releases locks and persists the image (durable databases).
-- `ROLLBACK` runs undo callbacks in reverse order and releases locks. Indexes are rebuilt from restored rows.
-- Standalone DML runs in an automatic transaction, so a failed statement leaves no partial writes. Multi-row inserts prevalidate primary-key conflicts. An error inside an explicit transaction rolls back the whole transaction.
-- A session closing with an open transaction rolls it back.
-- **Locks:** shared and exclusive table locks via `threading.Lock` and `Condition` (waiters sleep, no busy-loop). Row updates/deletes also take an exclusive row lock. Shared-to-exclusive upgrade works when no other reader holds the resource.
-- **Deadlocks:** wait-for graph cycle detection. The largest transaction ID becomes the victim, is rolled back outside the condition lock, and waiters are woken.
-
-## 12. Storage, WAL and recovery
-
-- **Pages:** `PageManager` reads and writes exactly 4096-byte pages. The file starts with a page-framed superblock (payload length + checksum), followed by payload pages holding each table's schema, slotted-page images, RID-to-page/slot maps and index definitions.
-- **Slotted pages:** header, slot directory at the front, record data packed from the end. Deleted slots are reused; updates can relocate a record while keeping its logical RID.
-- **Heap file:** allocates slotted pages on insert, keeps the RID-to-location map, scans in RID order.
-- **Record encoding (`RecordCodec`):** NULL bitmap followed by typed values using `struct` and UTF-8.
-  - `INT`: signed 64-bit
-  - `FLOAT`: 64-bit float
-  - `BOOL`: one byte
-  - `TEXT`: 32-bit byte length + UTF-8 bytes
-  - Invalid types, bad NULLs, malformed records and trailing bytes are rejected.
-- **WAL:** binary records with magic value, transaction ID, type (`BEGIN`, `PAGE_IMAGE`, `COMMIT`), page ID, payload length, payload and CRC32. Commit appends each page as an image, writes a commit record, flushes the WAL, then applies pages through `PageManager`. Startup replays the last committed image if the swap was interrupted. Tests cover committed, uncommitted and subprocess-exit recovery.
-
-This is a simplified redo mechanism, not full ARIES. There is no checkpointing or page replacement policy.
-
-## 13. Error handling
-
-Expected failures use the hierarchy in `common/errors.py`: lexical, syntax, semantic, constraint, storage, transaction, deadlock and recovery errors. Integration boundaries return `Result` objects holding either a value or a domain error.
-
-## 14. Test coverage
-
-The 122 tests cover common contracts, lexer errors and positions, parser ASTs, semantic validation, record encoding, pages, heap relocation, hash indexes, B+Tree splits and ranges, transactions, locking, persistence, WAL recovery, indexed execution, the CLI, and in Phase 2 the expression evaluator, three-valued logic, joins, grouping, aggregates, sorting, EXPLAIN pipelines, DROP, the web API and the transaction demo.
-
-## 15. Implementation status
-
-Implemented and tested:
-
-- SQL lexer, parser, AST, grammar and semantic validation
-- Binary records, fixed pages, slotted pages, heap relocation
-- Hash indexes and node-based B+Tree insertion/range lookup
-- Query planning, indexed SELECT/UPDATE/DELETE candidates, `EXPLAIN`
-- Transactions, undo logging, table locks, wait-for cycle detection
-- Atomic standalone and multi-row DML, failed-transaction rollback, index restoration after rollback
-- Binary persistence, index restoration, WAL commits and recovery
-- Interactive and script-based CLI
-- Phase 2: expressions with three-valued NULL logic; `OR`, `NOT`, `IN`, `BETWEEN`, `LIKE`, `IS NULL`; aliases and `DISTINCT`; `INNER`, `LEFT` and `CROSS` joins with hash-join or nested-loop choice; `GROUP BY`, `HAVING` and the five aggregates; multi-key `ORDER BY`; `LIMIT`/`OFFSET`; expressions in `UPDATE ... SET`; `DROP TABLE`/`DROP INDEX`; EXPLAIN pipelines; narrated transaction demo
-- Phase 2 also fixed Phase 1 bugs: DELETE on a table with a hash index, INSERT not updating existing indexes, NULL in range predicates, INSERT with a column list, and EXPLAIN tokens after a comment
-
-## 16. Current limitations
-
-- No cost-based optimization or selectivity modeling
-- No transaction page overlays/write sets
-- No buffer replacement, checkpoints or production-grade page management
-- No fault injection at every filesystem write boundary
-- Advanced SQL features listed as unsupported above
-- Intermediate query rows are kept in memory (no spilling to disk)
-- Joined tables use a full scan; only the FROM table can use an index
-- Primary-key checks on INSERT still scan the table (Phase 1 behaviour)
-
-## 17. More docs
-
-`docs/rebuild_status.md`, `docs/architecture.md`, `docs/engine_design.md`, `docs/storage_format.md`, `docs/testing_and_performance.md`
+Timings vary with hardware, load and selectivity. The planner uses fixed priorities and rough estimates. No automatic secondary indexes are created. Full-image writes, in-memory results and index rebuilding on reopen suit small datasets. Records must fit one heap page. No foreign keys, subqueries, savepoints, MVCC or transactional DDL. This is a local educational tool without authentication, production isolation guarantees or full ARIES recovery. Keep it on localhost.

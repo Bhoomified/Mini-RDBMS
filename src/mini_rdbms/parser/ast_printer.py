@@ -23,7 +23,7 @@ from .ast_nodes import (
 _OPTIONAL_FIELDS = {
     "items", "where", "distinct", "table_alias", "joins", "group_by", "having",
     "order_by", "limit", "offset", "set_expressions", "alias", "negated", "star",
-    "table", "condition", "arguments", "if_exists",
+    "table", "condition", "arguments", "if_exists", "if_not_exists", "analyze",
 }
 
 

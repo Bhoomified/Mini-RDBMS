@@ -63,6 +63,7 @@ class PipelineStep:
     operator: str
     detail: str
     rows: int | None = None
+    right_rows: int | None = None
 
     def __str__(self) -> str:
         suffix = "" if self.rows is None else f" -> {self.rows} row(s)"
@@ -173,6 +174,7 @@ class QueryEngine:
         label = statement.table_alias or statement.table
         access = SelectStatement(statement.table, ("*",), statement.conditions)
         plan = Planner(self.catalog, self.storage, self.indexes).plan(access)
+        self.plan = plan
         candidates = Executor(self.storage, self.indexes).candidate_ids(access, plan)
         if candidates is None:
             records = self.storage.scan(statement.table)
@@ -212,7 +214,7 @@ class QueryEngine:
             rows = nested_loop_join(left_rows, right_rows, join.condition, evaluator, left_join, right_nulls)
             on = "no condition" if join.condition is None else f"ON {display_name(join.condition)}"
             how = f"NESTED LOOP JOIN, {on} ({len(left_rows)} x {len(right_rows)} comparisons)"
-        steps.append(PipelineStep(f"{join.kind} JOIN", f"{join.table.name} AS {label}: {how}", len(rows)))
+        steps.append(PipelineStep(f"{join.kind} JOIN", f"{join.table.name} AS {label}: {how}", len(rows), len(right_rows)))
         return rows
 
     @staticmethod

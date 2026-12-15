@@ -1,0 +1,379 @@
+:root {
+  color-scheme: dark;
+  --base: #11161e;
+  --panel: #181f29;
+  --raised: #212b38;
+  --line: #303c4c;
+  --text: #e0e6ef;
+  --dim: #99aabd;
+  --blue: #91bcfa;
+  --green: #78d6ba;
+  --warn: #f4ad86;
+  --mono: 13px/22px "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+.light {
+  color-scheme: light;
+  --base: #fff;
+  --panel: #f5f7fb;
+  --raised: #e3ebf6;
+  --line: #cfd9e6;
+  --text: #162536;
+  --dim: #52677e;
+  --blue: #205cb0;
+  --green: #087057;
+  --warn: #ad4421;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--base);
+  color: var(--text);
+  font:
+    13px/1.55 system-ui,
+    sans-serif;
+  display: grid;
+  grid-template-rows: 52px minmax(0, 1fr) 28px;
+  height: 100vh;
+  min-width: 880px;
+}
+header,
+footer,
+.bar,
+nav,
+#tx,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+header,
+footer,
+.bar,
+nav {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+header {
+  gap: 12px;
+  padding: 0 16px;
+}
+strong {
+  font-size: 16px;
+  letter-spacing: -0.45px;
+  margin-right: 16px;
+}
+strong span,
+.muted,
+footer,
+small {
+  color: var(--dim);
+}
+svg,
+h3,
+.key,
+.active,
+.link {
+  color: var(--blue);
+}
+#connection,
+.str {
+  color: var(--green);
+}
+#mode {
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+}
+footer {
+  font-size: 11px;
+  border-top: 1px solid var(--line);
+}
+i {
+  flex: 1;
+}
+button,
+input,
+select {
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+input,
+select,
+.actions button,
+#create,
+#theme {
+  background: var(--base);
+  border-color: var(--line);
+  max-width: 100%;
+}
+button:hover,
+.active,
+summary:hover,
+tr:hover {
+  background: var(--raised);
+}
+button:disabled {
+  opacity: 0.55;
+}
+.primary {
+  background: #3569ad;
+  color: white;
+  padding-inline: 15px;
+  font-weight: 600;
+}
+.primary:hover {
+  background: #417ac5;
+}
+main {
+  display: grid;
+  grid-template-columns: clamp(180px, 16vw, 260px) minmax(0, 1fr) clamp(252px, 24vw, 390px);
+  min-height: 0;
+}
+aside,
+section,
+#output,
+#details,
+#schema {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+aside {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+aside > button {
+  text-align: left;
+  margin: 0 8px;
+}
+aside > b,
+.actions {
+  margin: 10px;
+}
+.actions {
+  display: grid;
+  gap: 6px;
+}
+b {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--dim);
+  text-transform: uppercase;
+}
+#schema,
+#details {
+  padding: 12px;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  padding: 6px 2px;
+  font-weight: 500;
+}
+details {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+details small {
+  display: block;
+  padding: 3px 0 3px 10px;
+}
+section {
+  display: grid;
+  grid-template-rows: 40px auto minmax(130px, 40fr) 41px auto minmax(125px, 55fr);
+}
+nav {
+  overflow: auto;
+  padding: 0 6px;
+  gap: 1px;
+}
+nav button {
+  height: 100%;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+nav .active {
+  border-color: var(--blue);
+}
+.tools,
+#summary {
+  flex-wrap: wrap;
+  gap: 1px;
+}
+#tx {
+  gap: 0;
+  border-left: 1px solid var(--line);
+}
+#editor {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+#sql,
+#paint,
+#lines {
+  position: absolute;
+  inset: 0;
+  padding: 18px 16px 18px 56px;
+  white-space: pre;
+  font: var(--mono);
+  font-size: 14px;
+  tab-size: 4;
+  overflow: auto;
+  border: 0;
+  margin: 0;
+  resize: none;
+  background: transparent;
+  outline: none;
+}
+#sql {
+  color: transparent;
+  caret-color: var(--text);
+  width: 100%;
+  height: 100%;
+}
+#paint,
+#lines {
+  overflow: hidden;
+}
+#lines {
+  width: 43px;
+  text-align: right;
+  padding: 18px 10px 18px 0;
+  color: var(--dim);
+  border-right: 1px solid var(--line);
+}
+#inspect {
+  border: 0;
+  border-left: 1px solid var(--line);
+}
+#engines {
+  min-height: 40px;
+  flex-wrap: wrap;
+}
+#engines button {
+  flex: 1;
+  padding-inline: 4px;
+}
+#summary {
+  font-size: 12px;
+  gap: 6px;
+  color: var(--dim);
+  min-height: 38px;
+}
+#summary input {
+  width: 120px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+  font: var(--mono);
+}
+th,
+td {
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+}
+th {
+  position: sticky;
+  top: 0;
+  background: var(--raised);
+  cursor: pointer;
+  font-weight: 500;
+}
+pre {
+  font: var(--mono);
+  margin: 6px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#details pre {
+  font-size: 12px;
+  line-height: 19px;
+}
+#details h3 {
+  font-size: 13px;
+  margin: 16px 0 5px;
+}
+.pad {
+  padding: 14px;
+}
+.error,
+.num {
+  color: var(--warn);
+}
+.step {
+  padding: 9px 10px;
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  margin: 7px 0;
+  font: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.track {
+  display: flex;
+  height: 18px;
+  background: var(--line);
+  margin: 10px 0;
+}
+.track span {
+  background: var(--blue);
+}
+.track span:first-child {
+  background: var(--warn);
+}
+.track span:last-child {
+  background: var(--green);
+}
+@media (max-width: 1100px) {
+  main {
+    grid-template-columns: 175px minmax(0, 1fr) 239px;
+  }
+  button {
+    padding-inline: 5px;
+  }
+  header {
+    gap: 6px;
+  }
+}
+.stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+}
+.stats span {
+  font: var(--mono);
+  text-align: right;
+}
+.stats small {
+  font-size: 12px;
+}
+.step + .step {
+  position: relative;
+  margin-top: 13px;
+}
+.step + .step:before {
+  content: "";
+  position: absolute;
+  height: 14px;
+  border-left: 1px solid var(--blue);
+  top: -14px;
+  left: 12px;
+}

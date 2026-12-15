@@ -1,23 +1,11 @@
 # Storage format
 
-The durable file is made of 4096-byte pages. Page zero is a database
-superblock containing `MRDP`, a format version, payload length, and SHA-256
-checksum. Following pages contain the binary payload. The payload contains
-table schemas, fixed-size slotted-page images, RID-to-page/slot mappings, and
-index definitions.
+All integers use big-endian byte order. Physical pages are 4096 bytes. Page 0 contains MRDP, version 1, an unsigned 64-bit payload length and the SHA-256 digest of that payload. The remaining physical pages hold the padded payload. Its MRDB version 2 stream contains table and column metadata, heap images, RID mappings and index definitions. Index nodes are reconstructed when opening. A logical heap page may span two physical pages because metadata precedes it.
 
-Integer and floating values use big-endian `struct` encodings. Text uses a
-32-bit UTF-8 byte length followed by bytes. NULL, boolean, integer, float, and
-text values have explicit one-byte type markers.
+Each MRPG heap image begins with a 16-byte header (>4sIHHI) for magic, page ID, slot count, free start and free end. Each four-byte directory entry holds a 16-bit offset and length. A zero length means deleted. The compact record area grows backwards. An external >QII mapping stores RID, heap page and slot. Updates can relocate a record while preserving its RID. Slots are reusable. The inspector decodes the same serialized heap images used for persistence.
 
-The standalone page format uses 4096-byte pages. Page headers contain a magic
-identifier, page ID, slot count, free-space boundaries, and a slot directory.
-The standalone `RecordCodec` and `SlottedPage` components do not use JSON or
-pickle.
+The row starts with one NULL bitmap bit per column rounded up to whole bytes. Non-NULL fields follow schema order. INT uses signed 64 bits, FLOAT an IEEE double, BOOL one byte, TEXT a 32-bit length and UTF-8 bytes. Column addition rewrites into a replacement heap before swapping it into the catalog.
 
-The WAL uses records with a magic identifier, transaction ID, record type,
-page ID, payload length, payload, and CRC32 checksum. Supported record types
-are `BEGIN`, `PAGE_IMAGE`, and `COMMIT`. Recovery returns page images only for
-transactions with a durable commit record and ignores an incomplete final
-record. Replay is idempotent at the database-image level; this is not full
-ARIES recovery.
+WAL headers use >4sQBIQI for MRWL, transaction ID, kind, page ID, byte count and CRC32 of payload. BEGIN starts a fresh sequence. PAGE_IMAGE carries the complete physical page. COMMIT seals pending images. An incomplete tail is ignored, a checksum mismatch stops recovery. A complete committed image is validated in a temporary file before replacement. A synced checkpoint permits clearing the WAL. Studio shows current log bytes and the last append sequence observed by the running handle. Historical log entries do not survive a checkpoint and restart.
+
+An I/O failure after WAL COMMIT can leave a committed change recoverable even when the caller receives an error. Reopen and check state before retrying. Never discard the WAL manually.

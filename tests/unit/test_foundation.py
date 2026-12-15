@@ -16,7 +16,7 @@ from mini_rdbms import (
 class TestProjectFoundation(unittest.TestCase):
 
     def test_package_version(self):
-        self.assertEqual(__version__, "0.1.0")
+        self.assertEqual(__version__, "0.3.0")
 
     def test_engine_packages_are_importable(self):
         packages = [

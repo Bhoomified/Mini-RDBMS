@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
-from mini_rdbms.common.errors import DeadlockError, MiniRdbmsError, SemanticError, StorageError
+from copy import copy
+from dataclasses import asdict
+from time import perf_counter
+
+from mini_rdbms.common.errors import (
+    ErrorPosition,
+    TransactionError,
+    MiniRdbmsError,
+    SemanticError,
+    StorageError,
+)
 from mini_rdbms.common.result import Result
 from mini_rdbms.common.types import ColumnSchema, IndexSchema, TableSchema
 from mini_rdbms.parser.ast_nodes import (
+    CatalogStatement,
     CreateIndexStatement,
     CreateTableStatement,
     DeleteStatement,
@@ -37,53 +48,133 @@ class StatementExecutor:
         self.last_trace: list[dict[str, str]] = []
 
     def execute(self, sql: str) -> Result:
-        self.last_trace = [{"engine": "E1", "stage": "received", "detail": "SQL text received"}]
+        with self.database.transactions.guard:
+            start = perf_counter()
+            self.metrics = {}
+            self.columns = []
+            self.last_trace = [dict(engine="E1", stage="sql", detail=sql)]
+            self.statement_type = None
+            try:
+                return self._run(sql)
+            finally:
+                self.metrics["duration_ms"] = (perf_counter() - start) * 1000
+
+    def _run(self, sql):
+        db = self.database
+        manager = db.transactions
+        snapshot = None
         try:
-            statement = Parser(Lexer(sql).tokenize()).parse()
-            self.last_trace.append({"engine": "E1", "stage": "parsed", "detail": type(statement).__name__})
-            validation = SemanticAnalyzer(self.database.catalog).validate(statement)
+            if db.closed:
+                raise StorageError("database closed, reopen to recover")
+            tokens = Lexer(sql).tokenize()
+            self.last_trace.append(dict(engine="E1", stage="tokens", detail=" ".join(map(str, tokens))))
+            statement = Parser(tokens).parse()
+            self.statement_type = type(statement).__name__
+            self.last_trace.append(dict(engine="E1", stage="ast", detail=format_ast(statement)))
+            if isinstance(statement, TransactionStatement):
+                tx = self.transaction
+                value = self._transaction(statement.action)
+                self.last_trace.append(
+                    dict(
+                        engine="E3",
+                        stage=statement.action,
+                        detail=str((tx or self.transaction).transaction_id),
+                    )
+                )
+                return Result.ok(value)
+
+            ddl = isinstance(statement, (CreateTableStatement, CreateIndexStatement, DropStatement)) or (
+                isinstance(statement, CatalogStatement) and statement.action == "ADD"
+            )
+            write = isinstance(statement, (InsertStatement, UpdateStatement, DeleteStatement))
+            auto = self.transaction is None
+            if ddl and not auto:
+                raise TransactionError("DDL is not allowed inside a transaction")
+            if auto:
+                self.transaction = manager.begin()
+            tx = self.transaction
+            locks = manager.lock_manager
+            # Condition.wait releases the entire reentrant guard while blocked.
+            if ddl:
+                locks.acquire_exclusive(tx, "schema")
+            else:
+                locks.acquire_shared(tx, "schema")
+            if write:
+                if db.path:
+                    locks.acquire_exclusive(tx, "writer")
+                self._lock_write(statement.table)
+            target = statement.statement if isinstance(statement, ExplainStatement) else statement
+            if isinstance(target, SelectStatement):
+                for table in sorted({target.table, *(j.table.name for j in target.joins)}):
+                    self._lock_read(table)
+            validation = SemanticAnalyzer(db.catalog).validate(statement)
             if not validation.is_ok:
-                self.last_trace.append({"engine": "E1", "stage": "semantic-error", "detail": str(validation.error)})
-                return validation
-            self.last_trace.append({"engine": "E1", "stage": "semantic", "detail": "catalog validation passed"})
-            if isinstance(statement, ExplainStatement):
-                self.last_trace.append({"engine": "E2", "stage": "planning", "detail": "access path selected"})
-            elif isinstance(statement, (SelectStatement, UpdateStatement, DeleteStatement)):
-                self.last_trace.append({"engine": "E2", "stage": "planning", "detail": "scan or index path selected"})
-            if isinstance(statement, (InsertStatement, UpdateStatement, DeleteStatement, TransactionStatement)):
-                self.last_trace.append({"engine": "E3", "stage": "transaction", "detail": "transaction/undo/lock path checked"})
-            self.last_trace.append({"engine": "E4", "stage": "storage", "detail": "storage operation ready"})
-            write_statement = isinstance(statement, (InsertStatement, UpdateStatement, DeleteStatement))
-            auto_transaction = write_statement and self.transaction is None
-            if auto_transaction:
-                self.transaction = self.database.transactions.begin()
-            result = Result.ok(self._execute(statement, sql))
-            if auto_transaction and self.transaction is not None:
-                self.database.transactions.commit(self.transaction)
+                error = validation.error
+                # Attach a position only when one identifier uniquely matches the diagnostic.
+                matches = [
+                    t
+                    for t in tokens
+                    if t.token_type.value == "IDENTIFIER" and repr(t.value) in error.message
+                ]
+                if len(matches) == 1:
+                    t = matches[0]
+                    raise SemanticError(
+                        error.message,
+                        context=error.context,
+                        position=ErrorPosition(t.offset, t.line, t.column),
+                    )
+                raise error
+            self.last_trace.append(dict(engine="E1", stage="semantic", detail="valid"))
+            self.last_trace.append(
+                dict(engine="E3", stage="locks", detail=f"T{tx.transaction_id} {sorted(tx.locks)}")
+            )
+            if ddl:
+                snapshot = tuple(self._snapshot(obj) for obj in (db.catalog, db.storage, db.indexes))
+            before = db.storage.fetch_count()
+            value = self._execute(statement, sql)
+            if not ddl:
+                self.metrics["record_fetches"] = db.storage.fetch_count() - before
+            if write or ddl:
+                self.last_trace.append(dict(engine="E4", stage="mutation", detail=str(value)))
+            if auto:
+                if ddl or write:
+                    db.persist(owner=tx)
+                    if db.path:
+                        self.last_trace.append(
+                            dict(engine="E4", stage="checkpoint", detail=f"T{tx.transaction_id}")
+                        )
+                manager.commit(tx)
                 self.transaction = None
-            if self.database.path and (
-                self.transaction is None
-                or not isinstance(statement, (InsertStatement, UpdateStatement, DeleteStatement))
-            ):
-                self.database.persist()
-            return result
-        except MiniRdbmsError as error:
-            self.last_trace.append({"engine": "E4", "stage": "error", "detail": str(error)})
+            return Result.ok(value)
+        except Exception as error:
+            if snapshot:
+                db.catalog, db.storage, db.indexes = snapshot
             if self.transaction is not None:
-                self.database.transactions.rollback(self.transaction)
-                self.database.indexes.rebuild_all(self.database.storage)
-                self.transaction = None
+                self._rollback()
+            if not isinstance(error, MiniRdbmsError):
+                error = StorageError(f"execution failed: {error}")
+            self.last_trace.append(
+                dict(
+                    engine="E1" if error.category in ("syntax", "semantic", "lexical") else "execution",
+                    stage=error.category + "-error",
+                    detail=str(error),
+                )
+            )
             return Result.fail(error)
-        except (KeyError, ValueError) as error:
-            self.last_trace.append({"engine": "E4", "stage": "error", "detail": str(error)})
-            return Result.fail(SemanticError(str(error)))
-        except Exception as error:  # unexpected bug: never leave a half-done transaction
-            self.last_trace.append({"engine": "E4", "stage": "error", "detail": repr(error)})
-            if self.transaction is not None:
-                self.database.transactions.rollback(self.transaction)
-                self.database.indexes.rebuild_all(self.database.storage)
-                self.transaction = None
-            return Result.fail(StorageError(f"internal error, statement rolled back: {error!r}"))
+
+    @staticmethod
+    def _snapshot(component):
+        # DDL replaces registry entries. Existing heaps and linked trees stay untouched.
+        snapshot = copy(component)
+        for key, value in vars(component).items():
+            if isinstance(value, dict):
+                setattr(snapshot, key, value.copy())
+        return snapshot
+
+    def _rollback(self):
+        tx = self.transaction
+        self.transaction = None
+        self.database.transactions.rollback(tx)
 
     def _execute(self, statement, source_sql: str = ""):
         if isinstance(statement, ExplainStatement):
@@ -108,20 +199,36 @@ class StatementExecutor:
                     "index": plan.index_name,
                     "reason": plan.reason,
                 }
-                if plan.index_name is None:
-                    details["plan"]["automatic_index"] = (
-                        f"__auto_{statement.statement.table}_"
-                        f"{statement.statement.conditions[0].column}_"
-                        f"{'hash' if statement.statement.conditions[0].operator == '=' else 'btree'}"
-                        if statement.statement.conditions
-                        and statement.statement.conditions[0].operator in
-                        {"=", "!=", "<>", "<", "<=", ">", ">="}
-                        else None
-                    )
+                details["plan"]["estimated_candidates"] = plan.estimated_candidates
+                if statement.analyze:
+                    self._select(statement.statement)
+                    self.columns = []
+                    details["actual"] = self.metrics
             return details
-        if isinstance(statement, (SelectStatement, UpdateStatement, DeleteStatement)):
-            self._ensure_automatic_indexes(statement)
+        if isinstance(statement, CatalogStatement):
+            catalog = self.database.catalog
+            if statement.action == "TABLES":
+                self.columns = ["name"]
+                return [{"name": t.name} for t in catalog.list_tables()]
+            if statement.action == "INDEXES":
+                self.columns = list(IndexSchema.__annotations__)
+                return [
+                    asdict(i)
+                    for i in catalog.indexes()
+                    if not statement.table or i.table_name == statement.table
+                ]
+            schema = catalog.get_table(statement.table)
+            if statement.action == "DESCRIBE":
+                self.columns = list(ColumnSchema.__annotations__)
+                return [asdict(c) for c in schema.columns]
+            c = statement.column
+            updated = TableSchema(schema.name, (*schema.columns, ColumnSchema(c.name, c.data_type)))
+            self.database.storage.add_column(updated)
+            catalog.replace_schema(updated)
+            return {"affected": 0}
         if isinstance(statement, CreateTableStatement):
+            if statement.if_not_exists and self.database.catalog.get_table(statement.table):
+                return {"affected": 0}
             schema = TableSchema(
                 statement.table,
                 tuple(
@@ -170,40 +277,7 @@ class StatementExecutor:
         )
         return [str(token) for token in tokens[start:]]
 
-    def _ensure_automatic_indexes(self, statement) -> None:
-        """Create a hash index for an unindexed equality predicate."""
-        table = statement.table
-        indexes = self.database.catalog.list_indexes()
-        for condition in statement.conditions:
-            if condition.operator not in {"=", "!=", "<>", "<", "<=", ">", ">="}:
-                continue
-            required_type = "HASH" if condition.operator == "=" else "BTREE"
-            if any(
-                index.table_name == table
-                and index.column_name == condition.column
-                and index.index_type == required_type
-                for index in indexes
-            ):
-                continue
-            index_type = "HASH" if condition.operator == "=" else "BTREE"
-            suffix_name = "hash" if index_type == "HASH" else "btree"
-            base_name = f"__auto_{table}_{condition.column}_{suffix_name}"
-            name = base_name
-            suffix = 2
-            while self.database.catalog.get_index(name) is not None:
-                name = f"{base_name}_{suffix}"
-                suffix += 1
-            index = IndexSchema(name, table, condition.column, index_type)
-            self.database.catalog.create_index(index)
-            self.database.indexes.create(name, index_type, table, condition.column)
-            for record_id, row in self.database.storage.scan(table):
-                self.database.indexes.insert(name, row[condition.column], record_id)
-            indexes = (*indexes, index)
-
     def _drop(self, statement: DropStatement):
-        if self.transaction is not None:
-            # the undo log can restore rows, not whole tables, so DROP cannot be rolled back
-            raise SemanticError("DROP is not allowed inside a transaction; COMMIT or ROLLBACK first")
         exists = (
             self.database.catalog.get_table(statement.name)
             if statement.kind == "TABLE"
@@ -223,35 +297,23 @@ class StatementExecutor:
     def _transaction(self, action: str):
         if action == "BEGIN":
             if self.transaction is not None:
-                raise SemanticError("transaction already active")
+                raise TransactionError("transaction already active")
             self.transaction = self.database.transactions.begin()
-        elif action == "COMMIT" and self.transaction:
+        elif not self.transaction:
+            raise TransactionError(f"{action} requires an active transaction")
+        elif action == "COMMIT":
+            if self.transaction.write_set:
+                self.database.persist(owner=self.transaction)
             self.database.transactions.commit(self.transaction)
             self.transaction = None
-            self.database.persist()
-        elif action == "ROLLBACK" and self.transaction:
-            self.database.transactions.rollback(self.transaction)
-            self.database.indexes.rebuild_all(self.database.storage)
-            self.transaction = None
+        else:
+            self._rollback()
         return {"transaction": action}
 
     def _insert(self, statement: InsertStatement):
         self._lock_write(statement.table)
         schema = self.database.catalog.get_table(statement.table)
         columns = list(statement.columns or tuple(column.name for column in schema.columns))
-        primary_key = schema.primary_key
-        if primary_key is not None:
-            existing = {
-                row[primary_key.name]
-                for _record_id, row in self.database.storage.scan(statement.table)
-            }
-            pending = set()
-            for values in statement.values:
-                row = dict(zip(columns, values))
-                key = row[primary_key.name]
-                if key in existing or key in pending:
-                    raise SemanticError(f"duplicate primary key value {key!r}")
-                pending.add(key)
         record_ids = []
         for values in statement.values:
             row = {column.name: None for column in schema.columns}  # unlisted columns are NULL
@@ -267,16 +329,21 @@ class StatementExecutor:
         return {"affected": len(record_ids), "record_ids": record_ids}
 
     def _select(self, statement: SelectStatement):
-        # lock every table the query reads, always in alphabetical order:
-        # a fixed order means two queries can never wait for each other in a circle
-        for table in sorted({statement.table, *(join.table.name for join in statement.joins)}):
-            self._lock_read(table)
-        result = QueryEngine(
-            self.database.catalog,
-            self.database.storage,
-            self.database.indexes,
-        ).run(statement)
+        engine = QueryEngine(self.database.catalog, self.database.storage, self.database.indexes)
+        result = engine.run(statement)
+        self.columns = result.columns
+        self._measure(engine.plan, result.steps[0].rows)
+        self.metrics.update(rows_returned=len(result.rows), operators=[], joins=[])
+        previous = result.steps[0].rows
         for step in result.steps:
+            op = dict(operator=step.operator, detail=step.detail, inputs=[previous], output=step.rows)
+            if step.right_rows is not None:
+                op["inputs"].append(step.right_rows)
+                self.metrics["rows_examined"] += step.right_rows
+
+                self.metrics["joins"].append(step.detail)
+            previous = step.rows
+            self.metrics["operators"].append(op)
             self.last_trace.append({"engine": "E2", "stage": step.operator.lower(), "detail": str(step)})
         return result.rows
 
@@ -294,18 +361,16 @@ class StatementExecutor:
         affected = 0
         evaluator, where = self._row_filter(statement)
         assignments = set_items_of(statement)
-        candidates = self._candidate_ids(statement)
-        records = (
-            (record_id, row) for record_id, row in self.database.storage.scan(statement.table)
-            if candidates is None or record_id in candidates
-        )
-        for record_id, row in list(records):
+        records = self._records(statement)
+        for record_id, row in records:
             env = self._env(statement.table, row)
             if where is None or is_true(evaluator.evaluate(where, env)):
                 self._lock_write(statement.table, record_id)
                 old = dict(row)
                 # every SET expression sees the OLD row: SET a = b, b = a swaps them
-                row.update({name: evaluator.evaluate(expression, env) for name, expression in assignments})
+                row.update(
+                    {name: evaluator.evaluate(expression, env) for name, expression in assignments}
+                )
                 self.database.storage.update(statement.table, record_id, row)
                 if self.transaction:
                     self.transaction.record_write(statement.table, record_id)
@@ -321,12 +386,8 @@ class StatementExecutor:
     def _delete(self, statement):
         affected = 0
         evaluator, where = self._row_filter(statement)
-        candidates = self._candidate_ids(statement)
-        records = (
-            (record_id, row) for record_id, row in self.database.storage.scan(statement.table)
-            if candidates is None or record_id in candidates
-        )
-        for record_id, row in list(records):
+        records = self._records(statement)
+        for record_id, row in records:
             if where is None or is_true(evaluator.evaluate(where, self._env(statement.table, row))):
                 self._lock_write(statement.table, record_id)
                 self.database.storage.delete(statement.table, record_id)
@@ -343,9 +404,7 @@ class StatementExecutor:
 
     def _lock_read(self, table: str) -> None:
         if self.transaction:
-            self.database.transactions.lock_manager.acquire_shared(
-                self.transaction, f"table:{table}"
-            )
+            self.database.transactions.lock_manager.acquire_shared(self.transaction, f"table:{table}")
 
     def _lock_write(self, table: str, record_id: int | None = None) -> None:
         if self.transaction:
@@ -358,14 +417,23 @@ class StatementExecutor:
                     self.transaction, f"row:{table}:{record_id}"
                 )
 
-    def _candidate_ids(self, statement):
-        plan = Planner(
-            self.database.catalog,
-            self.database.storage,
-            self.database.indexes,
-        ).plan(
-            SelectStatement(statement.table, ("*",), statement.conditions)
+    def _measure(self, plan, count):
+        self.metrics.update(
+            access_path=plan.access_path.value,
+            index=plan.index_name,
+            reason=plan.reason,
+            estimated_candidates=plan.estimated_candidates,
+            actual_candidates=count,
+            rows_examined=count,
         )
-        return Executor(self.database.storage, self.database.indexes).candidate_ids(
-            SelectStatement(statement.table, ("*",), statement.conditions), plan
-        )
+
+    def _records(self, statement):
+        db = self.database
+        plan = Planner(db.catalog, db.storage, db.indexes).plan(statement)
+        ids = Executor(db.storage, db.indexes).candidate_ids(statement, plan)
+        if ids is None:
+            records = list(db.storage.scan(statement.table))
+        else:
+            records = [(rid, db.storage.fetch(statement.table, rid)) for rid in sorted(ids)]
+        self._measure(plan, len(records))
+        return records

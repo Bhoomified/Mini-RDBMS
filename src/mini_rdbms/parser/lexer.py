@@ -48,6 +48,12 @@ class Lexer:
                 self._skip_comment()
                 continue
 
+            if self.source.startswith("/*", self._index):
+                end = self.source.find("*/", self._index + 2)
+                if end < 0:
+                    raise LexicalError("unterminated block comment", position=ErrorPosition(self._index,self._line,self._column))
+                self._advance_text(self.source[self._index:end+2])
+                continue
             token = self._read_token()
             if token is None:
                 position = ErrorPosition(
@@ -82,7 +88,12 @@ class Lexer:
             value = number.group(0)
             self._advance_text(value)
             token_type = TokenType.FLOAT if "." in value else TokenType.INTEGER
-            parsed_value = float(value) if token_type is TokenType.FLOAT else int(value)
+            try:
+                parsed_value = float(value) if token_type is TokenType.FLOAT else int(value)
+                if parsed_value == float("inf"):
+                    raise ValueError
+            except ValueError:
+                raise LexicalError("numeric literal out of range", position=ErrorPosition(offset,line,column)) from None
             return Token(token_type, parsed_value, offset, line, column)
 
         operator = self._operators.match(self.source, self._index)
@@ -138,3 +149,22 @@ class Lexer:
             self._column = 1
         else:
             self._column += 1
+
+
+def statements(source):
+    """Yield complete statements lazily so earlier successes survive a lexer error."""
+    start = 0
+    pending = False
+    try:
+        for token in Lexer(source):
+            if token.token_type == TokenType.SEMICOLON:
+                if pending:
+                    yield source[start:token.offset].strip()
+                start = token.offset + 1
+                pending = False
+            else:
+                pending = True
+    except LexicalError:
+        pending = True  # the executor returns the original positioned error
+    if pending:
+        yield source[start:].strip()

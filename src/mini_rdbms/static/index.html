@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MiniRDBMS Studio</title>
+    <link rel="stylesheet" href="/studio.css" />
+    <script defer src="/studio.js"></script>
+  </head>
+  <body>
+    <header>
+      <svg
+        width="25"
+        height="26"
+        viewBox="0 0 24 26"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+      >
+        <ellipse cx="12" cy="6" rx="9" ry="4" />
+        <path d="M3 6v14a9 4 0 0 0 18 0V6M3 13a9 4 0 0 0 18 0" />
+      </svg>
+      <strong>MiniRDBMS <span>Studio</span></strong>
+      <select id="database" aria-label="Open database"></select
+      ><button id="create">+ Database</button> <i></i><span id="connection">Connecting…</span
+      ><span id="mode"></span><button id="theme">◐ Theme</button>
+    </header>
+    <main>
+      <aside>
+        <div class="bar">
+          <b>Explorer</b><i></i><button id="refresh" title="Refresh schema">↻</button>
+        </div>
+        <div id="schema"></div>
+        <div class="actions">
+          <button id="newTable">+ Table</button><button id="sample">Load company sample</button>
+        </div>
+        <b>Laboratories</b><button id="bench">↗ &nbsp; Index benchmark</button
+        ><button id="lab">⇄ &nbsp; Two-session deadlock</button>
+      </aside>
+      <section>
+        <nav id="tabs"></nav>
+        <div class="bar tools">
+          <button class="primary" id="run" title="Ctrl / Cmd + Enter">▶ Run</button
+          ><button id="script">Run script</button><button id="explain">Explain</button
+          ><button id="analyze">Analyze</button><button id="format">Format</button><i></i>
+          <div id="tx"></div>
+        </div>
+        <div id="editor">
+          <pre id="lines"></pre>
+          <pre id="paint"></pre>
+          <textarea spellcheck="false" id="sql" aria-label="SQL editor" wrap="off"></textarea>
+        </div>
+        <nav id="views"></nav>
+        <div class="bar" id="summary"></div>
+        <div id="output"></div>
+      </section>
+      <aside id="inspect">
+        <div class="bar"><b>Engine inspector</b><i></i><button id="reload">↻</button></div>
+        <nav id="engines"></nav>
+        <div id="details"></div>
+      </aside>
+    </main>
+    <footer>
+      <span id="status" role="status">Ready</span><i></i>Ctrl ↵ &nbsp; Run selection or current statement
+      &nbsp; · &nbsp; Ctrl Shift ↵ &nbsp; Run script
+    </footer>
+  </body>
+</html>

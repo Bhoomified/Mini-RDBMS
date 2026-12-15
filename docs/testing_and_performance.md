@@ -19,6 +19,6 @@ python -m playwright install chromium
 python tests/studio_browser.py
 ```
 
-The browser script starts its own temporary server and database. It exercises new databases, sample data, grouping, plan inspection, literal-preserving formatting, analysis, the index and page inspectors, tab independence, rollback, both labs and switching.
+The browser script starts its own temporary server and database. It exercises the original examples, schema sidebar, EXPLAIN playback, measured index access, rollback, JOINs and error reporting.
 
 See [measured results](../README.md#measurements-and-limits). The Phase 3 lab validates every answer against the scan for the same predicate. Times include SQL processing and exclude network and display work. Original benchmark scripts are separate historical experiments.
